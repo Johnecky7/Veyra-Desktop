@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "papirus-icons",
+  "name": "Papirus Icons",
+  "category": "Wygląd",
+  "description": "Używa ikon Papirus tylko w procesach Veyra, bez globalnej zmiany systemu.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "icon_theme",
+      "value": "Papirus"
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "icon_theme",
+      "value": "system"
+    }
+  ]
+}

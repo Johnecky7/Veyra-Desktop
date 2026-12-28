@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "panel-rainbow",
+  "name": "Rainbow Panel",
+  "category": "Wygląd",
+  "description": "Tęczowy gradient na paskach; bez migania, chyba że osobno włączysz animację.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "panel_style",
+      "value": "rainbow"
+    },
+    {
+      "type": "setting",
+      "key": "rainbow_animate",
+      "value": false
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "panel_style",
+      "value": "liquid"
+    },
+    {
+      "type": "setting",
+      "key": "rainbow_animate",
+      "value": false
+    }
+  ]
+}

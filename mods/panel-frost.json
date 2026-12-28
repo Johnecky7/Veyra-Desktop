@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "panel-frost",
+  "name": "Frost Glass",
+  "category": "Wygląd",
+  "description": "Jasna, chłodna paleta z mlecznym szkłem.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "panel_style",
+      "value": "frost"
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "panel_style",
+      "value": "liquid"
+    }
+  ]
+}

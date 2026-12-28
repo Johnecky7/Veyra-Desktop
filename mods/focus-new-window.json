@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "focus-new-window",
+  "name": "Aktywuj nowe okna",
+  "category": "Okna i pulpity",
+  "description": "Automatycznie aktywuje okno nowo uruchomionej aplikacji.",
+  "enable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/focus_new",
+      "value": "true",
+      "value_type": "bool"
+    }
+  ],
+  "disable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/focus_new",
+      "value": "false",
+      "value_type": "bool"
+    }
+  ]
+}

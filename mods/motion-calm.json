@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "motion-calm",
+  "name": "Płynne, ale spokojne animacje",
+  "category": "Wygląd",
+  "description": "Wyłącza część animacji Veyra i ułatwia pracę na słabszym sprzęcie.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "reduced_motion",
+      "value": true
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "reduced_motion",
+      "value": false
+    }
+  ]
+}

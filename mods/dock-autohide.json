@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "dock-autohide",
+  "name": "Inteligentny Dock",
+  "category": "Panel i Dock",
+  "description": "Automatycznie chowa dolny dock, gdy z niego nie korzystasz.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "dock_auto_hide",
+      "value": true
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "dock_auto_hide",
+      "value": false
+    }
+  ]
+}

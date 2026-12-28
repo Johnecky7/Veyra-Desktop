@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "weather-widget",
+  "name": "Pogoda na pasku",
+  "category": "Panel i Dock",
+  "description": "Włącza pogodę opartą na orientacyjnej lokalizacji publicznego IP.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "weather_enabled",
+      "value": true
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "weather_enabled",
+      "value": false
+    }
+  ]
+}

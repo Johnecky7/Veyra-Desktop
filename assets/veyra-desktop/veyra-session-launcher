@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SESSION_IMPL="$HOME/.local/share/macdock-glass/assets/veyra-desktop/veyra-session"
+if [[ ! -x "$SESSION_IMPL" ]]; then
+  MESSAGE="Veyra Desktop nie jest zainstalowany dla konta ${USER:-$(id -un)}. Zaloguj się do zwykłego pulpitu i uruchom instalator Veyra."
+  if command -v xmessage >/dev/null 2>&1 && [[ -n "${DISPLAY:-}" ]]; then
+    xmessage -center -buttons OK:0 "$MESSAGE" || true
+  else
+    printf '%s\n' "$MESSAGE" >&2
+  fi
+  exit 1
+fi
+exec "$SESSION_IMPL" "$@"

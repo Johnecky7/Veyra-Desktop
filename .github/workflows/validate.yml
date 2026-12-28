@@ -1,0 +1,30 @@
+name: Validate
+on:
+  push:
+  pull_request:
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python syntax
+        run: python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py tests/smoke_test.py
+      - name: Shell syntax
+        run: bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh
+      - name: Validate X11 session entry
+        run: |
+          test -x veyra-session
+          test -x veyra-session-launcher
+          test -x register-session.sh
+          test -f veyra-session.desktop
+          test -x assets/veyra-desktop/veyra-session
+          test -x assets/veyra-desktop/veyra-session-launcher
+          test -x assets/veyra-desktop/register-session.sh
+          test -f assets/veyra-desktop/veyra-session.desktop
+          bash -n assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
+      - name: Static smoke tests
+        run: python tests/smoke_test.py

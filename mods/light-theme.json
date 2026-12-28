@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "light-theme",
+  "name": "Jasny motyw interfejsu",
+  "category": "Wygląd",
+  "description": "Wymusza jasny motyw Veyra.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "theme",
+      "value": "light"
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "theme",
+      "value": "system"
+    }
+  ]
+}

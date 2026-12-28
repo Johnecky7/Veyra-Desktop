@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "workspace-dock",
+  "name": "Przełącznik pulpitów",
+  "category": "Panel i Dock",
+  "description": "Pokazuje miniatury aplikacji w przełączniku obszarów roboczych.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "show_workspace_switcher",
+      "value": true
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "show_workspace_switcher",
+      "value": false
+    }
+  ]
+}

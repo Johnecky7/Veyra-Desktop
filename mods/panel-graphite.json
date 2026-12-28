@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "panel-graphite",
+  "name": "Midnight Graphite",
+  "category": "Wygląd",
+  "description": "Ciemna, grafitowa paleta interfejsu.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "panel_style",
+      "value": "graphite"
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "panel_style",
+      "value": "liquid"
+    }
+  ]
+}

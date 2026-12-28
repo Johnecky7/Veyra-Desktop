@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "dock-compact",
+  "name": "Mini Dock",
+  "category": "Panel i Dock",
+  "description": "Zmniejsza dolny dock do 78%.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "dock_scale",
+      "value": 78
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "dock_scale",
+      "value": 88
+    }
+  ]
+}

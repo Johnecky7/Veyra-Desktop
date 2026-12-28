@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "cycle-workspaces",
+  "name": "Przełączanie pulpitów w Alt+Tab",
+  "category": "Okna i pulpity",
+  "description": "Pozwala uwzględniać okna z innych obszarów roboczych w przełączaniu XFWM.",
+  "enable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/cycle_workspaces",
+      "value": "true",
+      "value_type": "bool"
+    }
+  ],
+  "disable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/cycle_workspaces",
+      "value": "false",
+      "value_type": "bool"
+    }
+  ]
+}

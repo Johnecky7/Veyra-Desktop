@@ -1,0 +1,508 @@
+#!/usr/bin/env python3
+"""Static release checks; does not import GTK or require a running X11 session."""
+from __future__ import annotations
+import ast, io, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+PY_FILES = [
+    'macdock.py', 'panelctl.py', 'shortcutctl.py', 'cursorctl.py', 'pointerfxctl.py',
+    'desktopctl.py', 'wallpaperctl.py', 'veyra_files.py', 'veyra_terminal.py',
+    'veyra_forge.py', 'veyra_wallpaper.py', 'veyra_images.py', 'updatectl.py', 'tests/smoke_test.py'
+]
+
+def require(text: str, fragment: str, label: str):
+    if fragment not in text:
+        raise AssertionError(f'Missing {label}: {fragment}')
+
+def main():
+    for filename in PY_FILES:
+        ast.parse((ROOT / filename).read_text(encoding='utf-8'), filename=filename)
+    launchers = json.loads((ROOT / 'launchers.json').read_text(encoding='utf-8'))
+    settings = json.loads((ROOT / 'settings.json').read_text(encoding='utf-8'))
+    assert settings['theme'] in {'system', 'light', 'dark'}
+    assert settings['weather_enabled'] is True
+    assert settings['low_memory_mode'] is True
+    assert settings['wallpaper_mode'] == 'ambient' and settings['gpu_monitor_enabled'] is True
+    assert settings['wallpaper_video_interval_seconds'] == 8
+    for command in ('veyra-files', 'veyra-terminal', 'veyra-forge', 'veyra-wallpaper', 'veyra-images'):
+        assert any(item.get('command') == [command] for item in launchers), f'Missing launcher {command}'
+
+    # Veyra Desktop is a separate X11 login session and delegates session/window-manager services to XFCE.
+    session_assets = ROOT / 'assets' / 'veyra-desktop'
+    session_script = (session_assets / 'veyra-session').read_text(encoding='utf-8')
+    session_launcher = (session_assets / 'veyra-session-launcher').read_text(encoding='utf-8')
+    session_desktop = (session_assets / 'veyra-session.desktop').read_text(encoding='utf-8')
+    register_session = (session_assets / 'register-session.sh').read_text(encoding='utf-8')
+    register_wrapper = (ROOT / 'register-session.sh').read_text(encoding='utf-8')
+    install_src = (ROOT / 'install.sh').read_text(encoding='utf-8')
+    uninstall_src = (ROOT / 'uninstall.sh').read_text(encoding='utf-8')
+    for fragment, label in [
+        ('XDG_CURRENT_DESKTOP="Veyra:XFCE"', 'Veyra desktop session identity'),
+        ('XDG_SESSION_DESKTOP="veyra"', 'Veyra session desktop id'),
+        ('VEYRA_SESSION_MODE="desktop"', 'Veyra desktop session marker'),
+        ('exec "$STARTXFCE4"', 'delegation to supported XFCE session runtime'),
+    ]:
+        require(session_script, fragment, label)
+    for fragment, label in [
+        ('/usr/local/bin/veyra-session', 'display-manager session executable'),
+        ('Name=Veyra Desktop', 'greeter display name'),
+        ('Type=Application', 'X session entry type'),
+        ('DesktopNames=Veyra:XFCE', 'separate desktop identity'),
+    ]:
+        require(session_desktop, fragment, label)
+    require(session_launcher, '.local/share/macdock-glass/assets/veyra-desktop/veyra-session', 'per-user Veyra session implementation')
+    require(register_session, 'SESSION_FILES_DIR="$APP_DIR/assets/veyra-desktop"', 'session helpers stored in updater-managed assets')
+    require(register_session, 'sudo install -D -m 755 "$SESSION_FILES_DIR/veyra-session-launcher"', 'system session launcher registration')
+    require(register_wrapper, 'exec bash "$SOURCE_DIR/assets/veyra-desktop/register-session.sh"', 'root-level installer session wrapper')
+    for fragment, label in [
+        ('xfce4-session xfwm4 xfdesktop4', 'complete XFCE session runtime packages'),
+        ('/usr/share/xsessions/veyra.desktop', 'system X session registration'),
+        ('/usr/local/bin/veyra-session', 'system session launcher registration'),
+        ('bash "$SOURCE_DIR/register-session.sh"', 'session registration from installer'),
+        ('cp -a "$SOURCE_DIR/assets/." "$APP_DIR/assets/"', 'session entry included in updater-managed assets'),
+    ]:
+        require(register_session + install_src, fragment, label)
+    require(uninstall_src, '/usr/share/xsessions/veyra.desktop', 'session uninstaller cleanup')
+    require(uninstall_src, 'getent passwd', 'multi-user session uninstaller safety')
+
+    # Exercise the session environment and registration in a temporary sandbox.
+    # CI runs as an unprivileged user; the fake sudo redirects writes into a temp root.
+    wayland_env = dict(os.environ, DISPLAY=':99', XDG_SESSION_TYPE='wayland')
+    wayland = subprocess.run([str(ROOT / 'veyra-session')], env=wayland_env, capture_output=True, text=True, timeout=5)
+    assert wayland.returncode == 2 and 'wymaga sesji X11' in wayland.stderr
+    if os.geteuid() != 0:
+        with tempfile.TemporaryDirectory(prefix='veyra-session-test-') as session_tmp:
+            sandbox = Path(session_tmp)
+            home = sandbox / 'home'; home.mkdir()
+            fakebin = sandbox / 'bin'; fakebin.mkdir()
+            system_root = sandbox / 'system'
+            capture = sandbox / 'session-env.txt'
+            fake_start = fakebin / 'startxfce4'
+            fake_start.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$XDG_CURRENT_DESKTOP" "$XDG_SESSION_DESKTOP" "$DESKTOP_SESSION" "$XDG_SESSION_TYPE" "$VEYRA_SESSION_MODE" > "$VEYRA_TEST_CAPTURE"\n',
+                encoding='utf-8',
+            )
+            fake_start.chmod(0o755)
+            fake_sudo = fakebin / 'sudo'
+            fake_sudo.write_text(
+                '#!/bin/bash\nset -e\nif [[ "$1" == "-v" ]]; then exit 0; fi\n'
+                '[[ "$1" == "install" ]] || exit 88\nshift\ndest="${@: -1}"\n'
+                'args=("${@:1:$#-1}")\nmkdir -p "$(dirname "$VEYRA_TEST_SYSTEM_ROOT$dest")"\n'
+                'exec /usr/bin/install "${args[@]}" "$VEYRA_TEST_SYSTEM_ROOT$dest"\n',
+                encoding='utf-8',
+            )
+            fake_sudo.chmod(0o755)
+            env = dict(os.environ, HOME=str(home), PATH=f'{fakebin}:/usr/bin:/bin',
+                       DISPLAY=':99', XDG_SESSION_TYPE='x11',
+                       VEYRA_TEST_SYSTEM_ROOT=str(system_root), VEYRA_TEST_CAPTURE=str(capture))
+            session_result = subprocess.run([str(ROOT / 'veyra-session')], env=env, capture_output=True, text=True, timeout=5)
+            assert session_result.returncode == 0, session_result.stderr
+            assert capture.read_text(encoding='utf-8').splitlines() == [
+                'Veyra:XFCE', 'veyra', 'veyra', 'x11', 'desktop'
+            ]
+            register = subprocess.run(['bash', str(ROOT / 'register-session.sh')], env=env, capture_output=True, text=True, timeout=15)
+            assert register.returncode == 0, register.stderr
+            app_session = home / '.local/share/macdock-glass/assets/veyra-desktop'
+            assert (app_session / 'veyra-session').is_file()
+            assert (app_session / 'register-session.sh').is_file()
+            assert (system_root / 'usr/local/bin/veyra-session').is_file()
+            assert (system_root / 'usr/share/xsessions/veyra.desktop').is_file()
+            # Re-running from the installed per-user directory must work without self-copy errors.
+            rerun = subprocess.run(['bash', str(app_session / 'register-session.sh')], env=env, capture_output=True, text=True, timeout=15)
+            assert rerun.returncode == 0, rerun.stderr
+
+    main_src = (ROOT / 'macdock.py').read_text(encoding='utf-8')
+    for fragment, label in [
+        ('VERSION = APP_VERSION', 'dynamic release version'),
+        ('def _sync_wallpaper_cycle(self)', 'Live Scene timer'),
+        ('"--no-reload"', 'low-cost video frame wallpaper updates'),
+        ('nvidia-smi', 'NVIDIA GPU usage'),
+        ('gpu_busy_percent', 'DRM GPU usage'),
+        ('self.gpu_box = Gtk.Box', 'dock GPU meter'),
+        ('icon.pulse_minimize()', 'dock icon minimize pulse'),
+        ('def set_minimize_icon_geometry(self, win, target=None)', 'native iconify target geometry'),
+        ('win.set_icon_geometry(x, y', 'EWMH minimize target hint'),
+        ('def show_update_center(self, _widget=None)', 'GitHub Update Center'),
+        ('Historia wydań · rozwiń, aby zobaczyć szczegóły', 'expandable release history'),
+        ('Gtk.Expander()', 'expandable release details'),
+        ('check_release_catalog', 'release catalog fetch'),
+        ('Gtk.Label(label=\"Aktualizuj\")', 'persistent top-bar update action'),
+        ('install_release(', 'one-click release installation'),
+        ('def _restart_after_update(self)', 'post-update shell restart'),
+        ('weather_enabled', 'topbar weather control'),
+        ('GLib.timeout_add_seconds(1800, self._weather_timer_tick)', 'weather refresh interval'),
+        ('self.settings["pointer_trail"] = False', 'no fullscreen cursor overlay'),
+        ('class WorkspaceTransition', 'workspace transition'),
+        ('class MinimizeAnimation', 'minimize bridge'),
+        ('Gtk.Button(label="+")', 'workspace add control'),
+        ('Gtk.Button(label="⋯")', 'workspace options control'),
+        ('def _delete_workspace(self, index)', 'workspace deletion handler'),
+        ('len(spaces) <= 1', 'one-workspace minimum'),
+        ('confirm_action(', 'destructive action confirmation'),
+        ('change_workspace_count(len(spaces) - 1)', 'workspace deletion count update'),
+        ('def handle_drag_drop(self, source, destination, after=False)', 'directional dock drag reorder'),
+        ('def handle_task_drag_drop(self, source, destination, after=False)', 'top-bar task card drag routing'),
+        ('defer_source=True', 'click-safe task card drag threshold'),
+        ('_veyra_drag_suppress_click', 'drag-end click suppression'),
+        ('def finish_drag(target, *_args)', 'drag completion cleanup'),
+        ('Gtk.drag_begin_with_coordinates(', 'threshold-based task-card drag start'),
+        ('destination.startswith("workspace:")', 'drop task card onto workspace'),
+        ('win.move_to_workspace(target_workspace)', 'move live window to selected workspace'),
+        ('def _reorder_task_drop(self, source, destination, after=False)', 'before/after task-card reorder'),
+        ('def reorder_task_keys(displayed_keys, source, destination=None, after=False)', 'deterministic visible task ordering'),
+        ('task_row_drop = source.startswith("task:") and destination == "task-row"', 'empty task-strip drop target'),
+        ('self._update_check_queue = []', 'queued manual update refresh state'),
+        ('queue.append(request)', 'manual refresh waits for active background request'),
+        ('button.workspace-card.drop-target', 'workspace drop target highlight'),
+        ('after=after', 'dock drop insertion side'),
+        ('minimize-flash', 'non-bouncing minimize feedback'),
+        ('def _minimize_to_target(self, win, target)', 'dock icon minimize target'),
+        ('dock.show_dock()', 'reveal dock before icon geometry'),
+        ('def open_preferences(self)', 'panel preferences'),
+        ('Otwórz Veyra Wallpaper', 'wallpaper settings page'),
+        ('Otwórz Veyra Images', 'image viewer settings page'),
+    ]:
+        require(main_src, fragment, label)
+    require(main_src, "def _current_windows(self):", 'top-bar task window discovery')
+    require(main_src, "def _task_workspace_number(win):", 'top-bar workspace marker')
+    require(main_src, 'topbar-empty-tasks', 'visible empty state for task cards')
+    require(main_src, 'top-task-workspace-badge', 'workspace badge on cards from other desktops')
+    task_discovery = main_src.split('    def _current_windows(self):', 1)[1].split('\n    def ', 1)[0]
+    assert 'is_skip_tasklist' not in task_discovery, 'Task cards must not disappear merely because a client sets SKIP_TASKLIST'
+    assert 'get_workspace() != workspace' not in task_discovery, 'Task cards must include windows from other workspaces'
+    assert 'class PointerTrailOverlay' not in main_src
+    assert 'Wobble Lite' not in main_src and 'self.settings[\"window_motion\"]' not in main_src
+    assert main_src.count('self.fullscreen()') == 1, 'Only explicit Overview may be fullscreen'
+
+    wallpaper = (ROOT / 'wallpaperctl.py').read_text(encoding='utf-8')
+    for fragment in ('xfce4-desktop', 'last-image', 'image-style', "rstrip(':')", 'def apply', 'def restore', 'reload_desktop'):
+        require(wallpaper, fragment, f'wallpaper controller {fragment}')
+    wallpaper_app = (ROOT / 'veyra_wallpaper.py').read_text(encoding='utf-8')
+    for fragment in ('class VeyraWallpaper', 'Wybierz zdjęcie', 'Live Wallpaper', 'sample_rate = max(0.02, min(1.0, 24.0 / duration))', 'ffprobe', 'wallpaper_playlist', 'ffmpeg'):
+        require(wallpaper_app, fragment, f'wallpaper app {fragment}')
+    viewer = (ROOT / 'veyra_images.py').read_text(encoding='utf-8')
+    for fragment in ('class VeyraImages', 'def zoom_in', 'def zoom_out', 'def fit', 'def rotate_left', 'new_from_file'):
+        require(viewer, fragment, f'image viewer {fragment}')
+    files_app = (ROOT / 'veyra_files.py').read_text(encoding='utf-8')
+    require(files_app, 'subprocess.Popen(["veyra-images"', 'Veyra Files opens images in Veyra Images')
+    require(files_app, 'Otwórz w Veyra Images', 'image context menu entry')
+
+    forge = (ROOT / 'veyra_forge.py').read_text(encoding='utf-8')
+    for fragment in ('def _apply_forge_style', '"light"', '"dark"', '"aurora"', 'self.style_combo', 'HIDDEN_LEGACY_MODS'):
+        require(forge, fragment, f'Forge theme {fragment}')
+    assert 'text-align:' not in forge, 'GTK3 does not support CSS text-align'
+    assert 'subprocess.Popen' not in forge and 'shell=True' not in forge, 'Forge mods must not execute arbitrary code'
+    assert 'if kind == "cursor"' not in forge, 'Cursor configuration belongs in Veyra Preferences, not Forge'
+    require(forge, 'action.get("type") not in {"setting", "xfconf"}', 'Forge hides unsupported legacy actions')
+    assert '"dock-clock"' in forge and '"mouse-trail"' in forge, 'Legacy clock/mouse mods must stay hidden'
+
+    # GitHub updater input/version parsing is local and does not make network calls.
+    import importlib.util
+    updater_spec = importlib.util.spec_from_file_location("veyra_updatectl_test", ROOT / "updatectl.py")
+    updater = importlib.util.module_from_spec(updater_spec)
+    assert updater_spec.loader is not None
+    updater_spec.loader.exec_module(updater)
+    assert updater.normalize_repo("openai/veyra-shell") == ("openai", "veyra-shell")
+    assert updater.normalize_repo("https://github.com/OpenAI/Veyra.git") == ("OpenAI", "Veyra")
+    assert updater.version_key("v0.9.2") > updater.version_key("0.9.1")
+    assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
+    assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
+    assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
+    assert updater.APP_VERSION == '0.10.0'
+    assert 'VERSION' in updater.MANAGED_FILES
+    assert 'veyra-session' not in updater.MANAGED_FILES, 'legacy 0.9.x updater transfers session helpers through assets/'
+    assert callable(updater.check_release_catalog)
+    require((ROOT / 'updatectl.py').read_text(encoding='utf-8'), 'GitHub odrzucił token logowania', 'actionable private GitHub authentication error')
+    # The release catalog keeps full release notes and marks prereleases as non-installable.
+    from unittest import mock as updater_mock
+    fake_releases = [
+        {'tag_name': 'v0.9.3', 'name': 'Veyra 0.9.3', 'published_at': '2026-12-28T10:00:00Z', 'body': '- Release history panel', 'assets': [], 'html_url': 'https://github.com/owner/veyra/releases/tag/v0.9.3'},
+        {'tag_name': 'v0.9.4-rc1', 'name': 'Veyra 0.9.4 RC1', 'published_at': '2026-12-29T10:00:00Z', 'body': 'Preview', 'prerelease': True, 'assets': [], 'html_url': 'https://github.com/owner/veyra/releases/tag/v0.9.4-rc1'},
+        {'tag_name': 'v0.9.2', 'name': 'Veyra 0.9.2', 'published_at': '2026-12-20T10:00:00Z', 'body': 'Updater', 'assets': [], 'html_url': 'https://github.com/owner/veyra/releases/tag/v0.9.2'},
+    ]
+    with updater_mock.patch.object(updater, '_request_json_list', return_value=fake_releases):
+        catalog = updater.check_release_catalog('owner/veyra', '0.9.2')
+    assert catalog['latest_version'] == 'v0.9.3' and catalog['update_available'] is True
+    assert [item['latest_version'] for item in catalog['releases']] == ['v0.9.4-rc1', 'v0.9.3', 'v0.9.2']
+    assert catalog['releases'][0]['prerelease'] is True and catalog['releases'][0]['update_available'] is False
+    assert catalog['releases'][1]['update_available'] is True
+    assert 'Release history panel' in catalog['releases'][1]['body']
+
+    # Test the GTK-independent task ordering function without importing Gtk/Wnck.
+    main_tree = ast.parse(main_src, filename='macdock.py')
+    reorder_node = next(node for node in main_tree.body if isinstance(node, ast.FunctionDef) and node.name == 'reorder_task_keys')
+    reorder_ns = {}
+    exec(compile(ast.Module(body=[reorder_node], type_ignores=[]), 'macdock.py', 'exec'), reorder_ns)
+    reorder = reorder_ns['reorder_task_keys']
+    assert reorder(['task:1', 'task:2', 'task:3'], 'task:3', 'task:1') == ['task:3', 'task:1', 'task:2']
+    assert reorder(['task:1', 'task:2', 'task:3'], 'task:1', 'task:3', after=True) == ['task:2', 'task:3', 'task:1']
+    assert reorder(['task:1', 'task:2', 'task:3'], 'task:2', None) == ['task:1', 'task:3', 'task:2']
+    assert reorder(['task:1', 'task:2'], 'task:9', None) is None
+    assert reorder(['task:1', 'task:2'], 'task:1', 'task:9') is None
+
+    # GitHub auth headers are assembled from the live CLI token and never persisted.
+    with updater_mock.patch.object(updater, '_github_token', return_value='unit-test-token'):
+        assert updater._headers()['Authorization'] == 'Bearer unit-test-token'
+
+    # Temporary network errors are retried and a later successful response is decoded.
+    class _FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self, _limit): return b'{"ok":true}'
+    with updater_mock.patch.object(updater, '_github_token', return_value=None), \
+         updater_mock.patch.object(updater.urllib.request, 'urlopen', side_effect=[OSError('temporary'), _FakeResponse()]), \
+         updater_mock.patch.object(updater.time, 'sleep'):
+        assert updater._request_json_payload('https://api.github.com/repos/owner/repo/releases') == {'ok': True}
+
+    with updater_mock.patch.object(updater, '_github_token', return_value='unit-test-token'), \
+         updater_mock.patch.object(updater.urllib.request, 'urlopen', side_effect=updater.urllib.error.HTTPError(
+             'https://api.github.com/repos/owner/repo/releases', 401, 'Unauthorized', {}, None)):
+        try:
+            updater._request_json_payload('https://api.github.com/repos/owner/repo/releases')
+        except RuntimeError as exc:
+            assert 'gh auth refresh' in str(exc)
+        else:
+            raise AssertionError('Updater did not explain how to refresh an invalid GitHub token')
+
+    # Release-asset downloads retry transient failures and use the authenticated API asset URL.
+    class _FakeBinaryResponse:
+        def __init__(self, data): self.stream = io.BytesIO(data)
+        def __enter__(self): return self
+        def __exit__(self, *_args): return False
+        def read(self, limit): return self.stream.read(limit)
+    with tempfile.TemporaryDirectory(prefix='veyra-updater-download-test-') as download_tmp:
+        memory_zip = io.BytesIO()
+        with zipfile.ZipFile(memory_zip, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('veyra-shell-0.9.9/install.sh', '#!/bin/sh\nexit 0\n')
+            archive.writestr('veyra-shell-0.9.9/VERSION', '0.9.9\n')
+        asset_info = {
+            'latest_version': 'v0.9.9',
+            'assets': [{'name': 'veyra-shell-0.9.9.zip', 'url': 'https://api.github.com/repos/owner/repo/releases/assets/123'}],
+        }
+        with updater_mock.patch.object(updater, '_github_token', return_value='unit-test-token'), \
+             updater_mock.patch.object(updater.urllib.request, 'urlopen', side_effect=[OSError('temporary'), _FakeBinaryResponse(memory_zip.getvalue())]), \
+             updater_mock.patch.object(updater.time, 'sleep'):
+            downloaded = updater.download_release(asset_info, Path(download_tmp))
+        assert downloaded.name == 'veyra-shell-v0.9.9.zip' and downloaded.is_file()
+
+    with updater_mock.patch.object(updater, '_request_json_list', return_value=[]):
+        empty_catalog = updater.check_release_catalog('owner/veyra', '0.9.4')
+    assert empty_catalog['no_releases'] is True
+    assert empty_catalog['update_available'] is False
+    assert empty_catalog['releases'] == []
+    # Reject path traversal archives before any destination write.
+    with tempfile.TemporaryDirectory(prefix='veyra-updater-zip-safety-') as zip_tmp:
+        bad_zip = Path(zip_tmp) / 'unsafe.zip'
+        with zipfile.ZipFile(bad_zip, 'w') as archive:
+            archive.writestr('../outside.txt', 'must-not-escape')
+        with zipfile.ZipFile(bad_zip) as archive:
+            try:
+                updater._verify_archive(archive)
+            except RuntimeError as exc:
+                assert 'Niebezpieczna ścieżka' in str(exc)
+            else:
+                raise AssertionError('Updater accepted a ZIP path traversal entry')
+
+    # A full update is applied transactionally and preserves per-user settings.
+    with tempfile.TemporaryDirectory(prefix='veyra-updater-test-') as update_tmp:
+        update_root = Path(update_tmp)
+        fake_home = update_root / 'home'; fake_home.mkdir()
+        app_dir = fake_home / '.local/share/macdock-glass'
+        app_dir.mkdir(parents=True)
+        (app_dir / 'VERSION').write_text('0.9.1\n', encoding='utf-8')
+        (app_dir / 'macdock.py').write_text('# old shell\n', encoding='utf-8')
+        config_dir = fake_home / '.config/macdock-glass'; config_dir.mkdir(parents=True)
+        settings_before = '{"theme":"dark","user_option":true}\n'
+        launchers_before = '[{"name":"My app","command":["my-app"]}]\n'
+        (config_dir / 'settings.json').write_text(settings_before, encoding='utf-8')
+        (config_dir / 'launchers.json').write_text(launchers_before, encoding='utf-8')
+        source_root = update_root / 'source' / 'veyra-shell-0.9.2'
+        (source_root / 'assets').mkdir(parents=True)
+        session_asset_root = source_root / 'assets' / 'veyra-desktop'
+        session_asset_root.mkdir(parents=True)
+        for session_file in ('veyra-session', 'veyra-session-launcher', 'veyra-session.desktop', 'register-session.sh'):
+            shutil.copy2(ROOT / 'assets' / 'veyra-desktop' / session_file, session_asset_root / session_file)
+        (source_root / 'mods').mkdir()
+        (source_root / 'install.sh').write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+        (source_root / 'VERSION').write_text('0.9.2\n', encoding='utf-8')
+        for managed in updater.MANAGED_FILES:
+            if managed == 'VERSION':
+                continue
+            (source_root / managed).write_text('#!/usr/bin/env python3\n# new release\n', encoding='utf-8')
+        for icon_name in updater.APP_ICONS:
+            (source_root / 'assets' / f'{icon_name}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>\n', encoding='utf-8')
+        (source_root / 'mods' / 'new-mod.json').write_text('{"id":"new-mod"}\n', encoding='utf-8')
+        update_zip = update_root / 'release.zip'
+        with zipfile.ZipFile(update_zip, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+            for path in source_root.rglob('*'):
+                if path.is_file():
+                    archive.write(path, path.relative_to(source_root.parent))
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = str(fake_home)
+        old_state = (updater.STATE_DIR, updater.PENDING_UPDATE_FILE)
+        try:
+            updater.STATE_DIR = fake_home / '.local/share/veyra-shell'
+            updater.PENDING_UPDATE_FILE = updater.STATE_DIR / 'pending-update.json'
+            with updater_mock.patch.object(updater.os, 'geteuid', return_value=1000), updater_mock.patch.object(updater, '_start_pending_watchdog'):
+                applied = updater.install_release(
+                    update_zip, expected_version='v0.9.2', app_dir=app_dir,
+                    start_watchdog=True, confirmation_seconds=20,
+                )
+            assert applied['confirmation_seconds'] == '20'
+            assert updater.read_pending_update() is not None
+            assert updater.confirm_pending_update() is True
+            assert updater.read_pending_update() is None
+        finally:
+            updater.STATE_DIR, updater.PENDING_UPDATE_FILE = old_state
+            if old_home is None:
+                os.environ.pop('HOME', None)
+            else:
+                os.environ['HOME'] = old_home
+        assert applied['version'] == '0.9.2'
+        assert Path(applied['backup']).is_dir()
+        assert (app_dir / 'macdock.py').read_text(encoding='utf-8').find('new release') >= 0
+        installed_session_assets = app_dir / 'assets' / 'veyra-desktop'
+        assert (installed_session_assets / 'veyra-session').is_file()
+        assert os.access(installed_session_assets / 'veyra-session', os.X_OK)
+        assert (installed_session_assets / 'register-session.sh').is_file()
+        assert (installed_session_assets / 'veyra-session-launcher').is_file()
+        assert (installed_session_assets / 'veyra-session.desktop').is_file()
+        assert (app_dir / 'assets' / 'veyra-shell.svg').is_file()
+        assert (fake_home / '.local/share/veyra-shell/mods/new-mod.json').is_file()
+        assert (config_dir / 'settings.json').read_text(encoding='utf-8') == settings_before
+        assert (config_dir / 'launchers.json').read_text(encoding='utf-8') == launchers_before
+    # A pending update can be explicitly confirmed, or restored from its complete backup.
+    with tempfile.TemporaryDirectory(prefix='veyra-update-rollback-test-') as tmp:
+        fake_home = Path(tmp) / 'home'; fake_home.mkdir()
+        state_dir = fake_home / '.local/share/veyra-shell'
+        backup_root = state_dir / 'backups'; backup = backup_root / 'update-backup'
+        app_live = fake_home / '.local/share/macdock-glass'
+        mods_live = state_dir / 'mods'
+        icons_live = fake_home / '.local/share/icons/hicolor/scalable/apps'
+        app_live.mkdir(parents=True); mods_live.mkdir(parents=True); icons_live.mkdir(parents=True)
+        (app_live / 'VERSION').write_text('0.9.4\n', encoding='utf-8')
+        (app_live / 'shell.py').write_text('new shell', encoding='utf-8')
+        (mods_live / 'new.json').write_text('{}', encoding='utf-8')
+        (icons_live / 'veyra.svg').write_text('<svg/>', encoding='utf-8')
+        for label, live in (('application', app_live), ('mods', mods_live), ('icons', icons_live)):
+            (backup / label).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(live, backup / label)
+        old_home = os.environ.get('HOME')
+        os.environ['HOME'] = str(fake_home)
+        old_values = (updater.STATE_DIR, updater.PENDING_UPDATE_FILE, updater.APP_DIR, updater.MOD_DIR, updater.ICON_DIR)
+        try:
+            updater.STATE_DIR = state_dir
+            updater.PENDING_UPDATE_FILE = state_dir / 'pending-update.json'
+            updater.APP_DIR, updater.MOD_DIR, updater.ICON_DIR = app_live, mods_live, icons_live
+            updater._write_pending_update({'version':'0.9.4','previous_version':'0.9.3','backup':str(backup),'created_at':time.time(),'deadline':time.time()+30})
+            assert updater.read_pending_update() is not None
+            assert updater.confirm_pending_update() is True
+            assert updater.read_pending_update() is None
+            # Create a second pending state and verify every managed tree is restored.
+            (app_live / 'VERSION').write_text('0.9.5\n', encoding='utf-8')
+            (app_live / 'shell.py').write_text('broken shell', encoding='utf-8')
+            (mods_live / 'new.json').write_text('broken', encoding='utf-8')
+            (icons_live / 'veyra.svg').write_text('<svg>broken</svg>', encoding='utf-8')
+            updater._write_pending_update({'version':'0.9.5','previous_version':'0.9.3','backup':str(backup),'created_at':time.time(),'deadline':time.time()+30})
+            restored = updater.rollback_pending_update(restart=False)
+            assert restored['rolled_back'] is True and restored['restored_version'] == '0.9.3'
+            assert (app_live / 'VERSION').read_text(encoding='utf-8').strip() == '0.9.4'
+            assert (app_live / 'shell.py').read_text(encoding='utf-8') == 'new shell'
+            assert (mods_live / 'new.json').read_text(encoding='utf-8') == '{}'
+            assert (icons_live / 'veyra.svg').read_text(encoding='utf-8') == '<svg/>'
+            assert updater.read_pending_update() is None
+            # The independent watchdog follows the same rollback path after the deadline.
+            (app_live / 'VERSION').write_text('0.9.6\n', encoding='utf-8')
+            (app_live / 'shell.py').write_text('unbootable shell', encoding='utf-8')
+            updater._write_pending_update({'version':'0.9.6','previous_version':'0.9.3','backup':str(backup),'created_at':time.time()-30,'deadline':time.time()-1})
+            with updater_mock.patch.object(updater, '_restart_shell_after_rollback'):
+                assert updater.watch_pending_update() == 0
+            assert (app_live / 'shell.py').read_text(encoding='utf-8') == 'new shell'
+            assert updater.read_pending_update() is None
+        finally:
+            updater.STATE_DIR, updater.PENDING_UPDATE_FILE, updater.APP_DIR, updater.MOD_DIR, updater.ICON_DIR = old_values
+            if old_home is None: os.environ.pop('HOME', None)
+            else: os.environ['HOME'] = old_home
+
+    for invalid in ("", "owner", "https://example.com/a/b", "owner/name/extra"):
+        try:
+            updater.normalize_repo(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Updater accepted invalid repository: {invalid!r}")
+
+    desktopctl = (ROOT / 'desktopctl.py').read_text(encoding='utf-8')
+    require(desktopctl, 'GTK_SELECTION_CSS', 'rounded native desktop selection style')
+    require(desktopctl, 'restore_selection_style()', 'selection style restore')
+    cursor = (ROOT / 'cursorctl.py').read_text(encoding='utf-8')
+    require(cursor, 'Veyra-Obsidian', 'black Veyra cursor')
+    require(cursor, 'Veyra-Pearl', 'white Veyra cursor')
+
+    for name in ('veyra-aurora-light.jpg', 'veyra-aurora-dawn.jpg', 'veyra-aurora-night.jpg'):
+        asset = ROOT / 'assets/wallpapers' / name
+        assert asset.is_file() and asset.stat().st_size > 30_000, f'Missing wallpaper asset {name}'
+    for svg in (ROOT / 'assets').rglob('*.svg'):
+        parsed = ET.parse(svg)
+        assert parsed.getroot().tag.endswith('svg')
+
+    install = (ROOT / 'install.sh').read_text(encoding='utf-8')
+    for fragment in ('veyra_wallpaper.py', 'veyra_images.py', 'wallpaperctl.py', 'updatectl.py', 'veyra-update-check', 'ffmpeg', 'veyra-wallpaper.desktop', 'veyra-images.desktop', 'desktopctl.py" enable'):
+        require(install, fragment, f'installer {fragment}')
+    uninstall = (ROOT / 'uninstall.sh').read_text(encoding='utf-8')
+    for fragment in ('wallpaperctl.py', 'veyra-wallpaper', 'veyra-images'):
+        require(uninstall, fragment, f'uninstaller {fragment}')
+    workflow = (ROOT / '.github/workflows/validate.yml').read_text(encoding='utf-8')
+    for fragment in ('wallpaperctl.py', 'veyra_wallpaper.py', 'veyra_images.py', 'register-session.sh', 'veyra-session'):
+        require(workflow, fragment, f'CI {fragment}')
+    assert (ROOT / 'VERSION').read_text().strip() == '0.10.0'
+
+    # Exercise wallpaper backup/apply/restore against a fake xfconf, without X11.
+    with tempfile.TemporaryDirectory(prefix='veyra-wallpaper-test-') as tmp:
+        temp = Path(tmp); fakebin = temp / 'bin'; home = temp / 'home'
+        fakebin.mkdir(); home.mkdir()
+        xfconf = fakebin / 'xfconf-query'
+        xfconf.write_text("#!/bin/sh\nif [ \"$3\" = \"-lv\" ]; then\n echo '/backdrop/screen0/monitor0/workspace0/last-image: /tmp/old-wallpaper.jpg'\n echo '/backdrop/screen0/monitor0/workspace0/image-style: 5'\nfi\nexit 0\n", encoding='utf-8')
+        xfdesktop = fakebin / 'xfdesktop'
+        xfdesktop.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+        xfconf.chmod(0o755); xfdesktop.chmod(0o755)
+        sample = temp / 'new-wallpaper.jpg'; sample.write_bytes(b'fake-image-placeholder')
+        env = dict(os.environ); env['HOME'] = str(home); env['PATH'] = str(fakebin) + os.pathsep + env.get('PATH', '')
+        apply = subprocess.run([sys.executable, str(ROOT / 'wallpaperctl.py'), 'apply', str(sample)], env=env, capture_output=True, text=True, timeout=10)
+        assert apply.returncode == 0, apply.stderr
+        backup = json.loads((home / '.config/macdock-glass/wallpaper-backup.json').read_text(encoding='utf-8'))
+        assert backup['image']['/backdrop/screen0/monitor0/workspace0/last-image'] == '/tmp/old-wallpaper.jpg'
+        restore = subprocess.run([sys.executable, str(ROOT / 'wallpaperctl.py'), 'restore'], env=env, capture_output=True, text=True, timeout=10)
+        assert restore.returncode == 0, restore.stderr
+
+
+    # Exercise selection CSS install/restore using a temporary HOME. Enabling
+    # the desktop must retain the rounded selection style; restore removes only
+    # Veyra's marked block and keeps user CSS.
+    with tempfile.TemporaryDirectory(prefix='veyra-css-test-') as tmp:
+        temp = Path(tmp)
+        gtk_dir = temp / '.config' / 'gtk-3.0'
+        gtk_dir.mkdir(parents=True)
+        gtk_file = gtk_dir / 'gtk.css'
+        gtk_file.write_text('label { color: red; }\n', encoding='utf-8')
+        env = dict(os.environ); env['HOME'] = str(temp)
+        test_script = (
+            "import importlib.util; from pathlib import Path; "
+            f"spec=importlib.util.spec_from_file_location('desktopctl_test', {str(ROOT / 'desktopctl.py')!r}); "
+            "mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+            "mod.install_selection_style(); text=mod.GTK_CSS.read_text(); "
+            "assert mod.GTK_MARKER_START in text and 'label { color: red; }' in text; "
+            "mod.install_selection_style(); text=mod.GTK_CSS.read_text(); "
+            "assert text.count(mod.GTK_MARKER_START)==1; "
+            "mod.restore_selection_style(); text=mod.GTK_CSS.read_text(); "
+            "assert mod.GTK_MARKER_START not in text and 'label { color: red; }' in text"
+        )
+        css_test = subprocess.run([sys.executable, '-c', test_script], env=env, capture_output=True, text=True, timeout=10)
+        assert css_test.returncode == 0, css_test.stderr
+
+    print(f'Veyra Desktop {(ROOT / 'VERSION').read_text().strip()} static smoke tests: PASS')
+
+if __name__ == '__main__':
+    main()

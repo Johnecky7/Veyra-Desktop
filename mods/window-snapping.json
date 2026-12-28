@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "window-snapping",
+  "name": "Przyciąganie okien",
+  "category": "Okna i pulpity",
+  "description": "Przyciąga okna do krawędzi i innych okien.",
+  "enable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/snap_to_windows",
+      "value": "true",
+      "value_type": "bool"
+    }
+  ],
+  "disable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/snap_to_windows",
+      "value": "false",
+      "value_type": "bool"
+    }
+  ]
+}

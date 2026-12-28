@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Veyra Desktop is a separate X11 login session built on XFCE's stable session,
+# window-manager and desktop services. Veyra replaces the panel and dock.
+if [[ -z "${DISPLAY:-}" ]]; then
+  echo "Veyra Desktop musi zostać uruchomiony z sesji X11 menedżera logowania (brak DISPLAY)." >&2
+  exit 2
+fi
+if [[ "${XDG_SESSION_TYPE:-x11}" == "wayland" ]]; then
+  echo "Ta wersja Veyra Desktop wymaga sesji X11. Wybierz sesję X11 na ekranie logowania." >&2
+  exit 2
+fi
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  echo "Nie uruchamiaj Veyra Desktop jako root." >&2
+  exit 2
+fi
+
+STARTXFCE4="$(command -v startxfce4 || true)"
+if [[ -z "$STARTXFCE4" ]]; then
+  echo "Brakuje startxfce4. Uruchom instalator Veyra ponownie, aby doinstalować xfce4-session." >&2
+  exit 127
+fi
+
+export XDG_CURRENT_DESKTOP="Veyra:XFCE"
+export XDG_SESSION_DESKTOP="veyra"
+export DESKTOP_SESSION="veyra"
+export XDG_SESSION_TYPE="x11"
+export XDG_MENU_PREFIX="xfce-"
+export VEYRA_SESSION_MODE="desktop"
+
+exec "$STARTXFCE4"

@@ -1,0 +1,66 @@
+name: Publish Veyra Desktop Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          SOURCE_VERSION="$(tr -d '\r\n' < VERSION)"
+          test "$TAG_VERSION" = "$SOURCE_VERSION" || {
+            echo "Tag $TAG_VERSION must match VERSION $SOURCE_VERSION" >&2
+            exit 1
+          }
+
+      - name: Run project validation
+        run: |
+          python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py tests/smoke_test.py
+          bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh
+          test -x veyra-session
+          test -x veyra-session-launcher
+          test -x register-session.sh
+          test -f veyra-session.desktop
+          test -x assets/veyra-desktop/veyra-session
+          test -x assets/veyra-desktop/veyra-session-launcher
+          test -x assets/veyra-desktop/register-session.sh
+          test -f assets/veyra-desktop/veyra-session.desktop
+          bash -n assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
+          python tests/smoke_test.py
+
+      - name: Build complete source archive and release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '\r\n' < VERSION)"
+          mkdir -p "dist/veyra-shell-${VERSION}"
+          rsync -a --exclude='.git/' --exclude='dist/' --exclude='__pycache__/' --exclude='*.pyc' ./ "dist/veyra-shell-${VERSION}/"
+          (cd dist && zip -qr "${GITHUB_WORKSPACE}/veyra-shell-${VERSION}.zip" "veyra-shell-${VERSION}")
+          awk -v version="$VERSION" 'BEGIN { active=0 } $0 ~ "^## " version "([[:space:]]|$)" { active=1; next } /^## / { if (active) exit } active { print }' CHANGELOG.md > release-notes.md
+          test -s "veyra-shell-${VERSION}.zip"
+          test -s release-notes.md
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Veyra Desktop ${{ github.ref_name }}
+          body_path: release-notes.md
+          files: veyra-shell-*.zip

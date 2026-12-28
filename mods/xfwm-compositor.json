@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "xfwm-compositor",
+  "name": "Kompozytor XFWM",
+  "category": "Okna i pulpity",
+  "description": "Włącza kompozycję okien XFWM. Wyłącz ją tylko, jeśli świadomie rezygnujesz z cieni i przezroczystości.",
+  "enable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/use_compositing",
+      "value": "true",
+      "value_type": "bool"
+    }
+  ],
+  "disable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/use_compositing",
+      "value": "false",
+      "value_type": "bool"
+    }
+  ]
+}

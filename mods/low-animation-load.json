@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "low-animation-load",
+  "name": "Ogranicz odświeżanie animacji",
+  "category": "Wydajność",
+  "description": "Ogranicza koszt animacji Veyra przez skrócenie efektów i tryb reduced motion.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "reduced_motion",
+      "value": true
+    },
+    {
+      "type": "setting",
+      "key": "animation_ms",
+      "value": 170
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "reduced_motion",
+      "value": false
+    },
+    {
+      "type": "setting",
+      "key": "animation_ms",
+      "value": 260
+    }
+  ]
+}

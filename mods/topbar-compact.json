@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "topbar-compact",
+  "name": "Kompaktowy górny pasek",
+  "category": "Panel i Dock",
+  "description": "Zmniejsza wysokość górnego paska do 80%.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "topbar_scale",
+      "value": 80
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "topbar_scale",
+      "value": 88
+    }
+  ]
+}

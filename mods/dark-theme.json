@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "dark-theme",
+  "name": "Ciemny motyw interfejsu",
+  "category": "Wygląd",
+  "description": "Wymusza ciemny motyw Veyra.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "theme",
+      "value": "dark"
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "theme",
+      "value": "system"
+    }
+  ]
+}

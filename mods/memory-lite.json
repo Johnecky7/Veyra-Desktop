@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "id": "memory-lite",
+  "name": "Veyra Lite",
+  "category": "Wydajność",
+  "description": "Ogranicza animacje Veyra i wyłącza pogodę; nie wyłącza usług systemowych.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "low_memory_mode",
+      "value": true
+    },
+    {
+      "type": "setting",
+      "key": "reduced_motion",
+      "value": true
+    },
+    {
+      "type": "setting",
+      "key": "weather_enabled",
+      "value": false
+    },
+    {
+      "type": "setting",
+      "key": "rainbow_animate",
+      "value": false
+    },
+    {
+      "type": "setting",
+      "key": "animation_ms",
+      "value": 170
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "low_memory_mode",
+      "value": false
+    },
+    {
+      "type": "setting",
+      "key": "reduced_motion",
+      "value": false
+    },
+    {
+      "type": "setting",
+      "key": "animation_ms",
+      "value": 240
+    }
+  ]
+}

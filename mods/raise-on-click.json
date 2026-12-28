@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "raise-on-click",
+  "name": "Podnoś okno po kliknięciu",
+  "category": "Okna i pulpity",
+  "description": "Kliknięte okno trafia na wierzch stosu.",
+  "enable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/raise_on_click",
+      "value": "true",
+      "value_type": "bool"
+    }
+  ],
+  "disable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/raise_on_click",
+      "value": "false",
+      "value_type": "bool"
+    }
+  ]
+}

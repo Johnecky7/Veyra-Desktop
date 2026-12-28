@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "id": "no-weather-network",
+  "name": "Wyłącz odświeżanie pogody",
+  "category": "Prywatność",
+  "description": "Wyłącza zapytania do zewnętrznego serwisu pogodowego.",
+  "enable": [
+    {
+      "type": "setting",
+      "key": "weather_enabled",
+      "value": false
+    }
+  ],
+  "disable": [
+    {
+      "type": "setting",
+      "key": "weather_enabled",
+      "value": true
+    }
+  ]
+}

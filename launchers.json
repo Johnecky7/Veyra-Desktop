@@ -1,0 +1,87 @@
+[
+  {
+    "name": "Firefox",
+    "icon": "firefox",
+    "command": [
+      "firefox"
+    ],
+    "match": [
+      "firefox"
+    ]
+  },
+  {
+    "name": "Veyra Files",
+    "icon": "veyra-files",
+    "command": [
+      "veyra-files"
+    ],
+    "match": [
+      "veyra-files",
+      "veyra files"
+    ]
+  },
+  {
+    "name": "Veyra Terminal",
+    "icon": "veyra-terminal",
+    "command": [
+      "veyra-terminal"
+    ],
+    "match": [
+      "veyra-terminal",
+      "veyra terminal"
+    ]
+  },
+  {
+    "name": "Edytor",
+    "icon": "accessories-text-editor",
+    "command": [
+      "mousepad"
+    ],
+    "match": [
+      "mousepad"
+    ]
+  },
+  {
+    "name": "Ustawienia",
+    "icon": "preferences-system",
+    "command": [
+      "xfce4-settings-manager"
+    ],
+    "match": [
+      "xfce4-settings-manager"
+    ]
+  },
+  {
+    "name": "Veyra Forge",
+    "icon": "veyra-forge",
+    "command": [
+      "veyra-forge"
+    ],
+    "match": [
+      "veyra-forge",
+      "veyra forge"
+    ]
+  },
+  {
+    "name": "Veyra Wallpaper",
+    "icon": "veyra-wallpaper",
+    "command": [
+      "veyra-wallpaper"
+    ],
+    "match": [
+      "veyra-wallpaper",
+      "veyra wallpaper"
+    ]
+  },
+  {
+    "name": "Veyra Images",
+    "icon": "veyra-images",
+    "command": [
+      "veyra-images"
+    ],
+    "match": [
+      "veyra-images",
+      "veyra images"
+    ]
+  }
+]

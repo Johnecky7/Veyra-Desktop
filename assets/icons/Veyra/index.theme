@@ -1,0 +1,26 @@
+[Icon Theme]
+Name=Veyra
+Comment=Veyra Shell custom icon theme
+Inherits=Papirus,hicolor
+Directories=scalable/places,scalable/devices,scalable/apps
+
+[scalable/places]
+Size=128
+Type=Scalable
+MinSize=16
+MaxSize=256
+Context=Places
+
+[scalable/devices]
+Size=128
+Type=Scalable
+MinSize=16
+MaxSize=256
+Context=Devices
+
+[scalable/apps]
+Size=128
+Type=Scalable
+MinSize=16
+MaxSize=256
+Context=Applications

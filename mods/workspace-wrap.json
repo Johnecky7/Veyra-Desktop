@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "workspace-wrap",
+  "name": "Zapętlanie pulpitów",
+  "category": "Okna i pulpity",
+  "description": "Pozwala przechodzić z ostatniego pulpitu na pierwszy.",
+  "enable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/wrap_layout",
+      "value": "true",
+      "value_type": "bool"
+    }
+  ],
+  "disable": [
+    {
+      "type": "xfconf",
+      "channel": "xfwm4",
+      "property": "/general/wrap_layout",
+      "value": "false",
+      "value_type": "bool"
+    }
+  ]
+}

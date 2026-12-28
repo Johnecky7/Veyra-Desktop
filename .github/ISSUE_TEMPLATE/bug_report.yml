@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible Veyra Shell issue
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the behavior and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: ubuntu
+    attributes:
+      label: Ubuntu/Xubuntu version
+      placeholder: "26.04"
+    validations:
+      required: true
+  - type: input
+    id: xfce
+    attributes:
+      label: XFCE version
+      placeholder: "4.x"
+  - type: input
+    id: session
+    attributes:
+      label: Session type
+      placeholder: "X11"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Terminal output
+      description: Run ./diagnose.sh and paste relevant output. Remove personal data.
