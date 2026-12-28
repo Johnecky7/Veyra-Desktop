@@ -35,13 +35,17 @@
   "wallpaper_index": 0,
   "wallpaper_interval_seconds": 720,
   "wallpaper_v080_initialized": false,
-  "gpu_monitor_enabled": true,
+  "gpu_monitor_enabled": false,
   "gpu_refresh_seconds": 5,
   "forge_style": "dark",
   "wallpaper_video_interval_seconds": 8,
-  "update_repo": "",
+  "update_repo": "Johnecky7/Veyra-Desktop",
   "update_auto_check": true,
   "update_last_check": 0,
   "update_later_version": "",
-  "cursor_v091_migrated": true
+  "cursor_v091_migrated": true,
+  "weather_display_mode": "floating",
+  "music_widget_enabled": true,
+  "music_refresh_seconds": 8,
+  "launch_animation": true
 }

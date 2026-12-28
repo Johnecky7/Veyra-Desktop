@@ -48,7 +48,7 @@ MANAGED_FILES = (
     "macdock.py", "panelctl.py", "shortcutctl.py", "cursorctl.py",
     "pointerfxctl.py", "desktopctl.py", "wallpaperctl.py",
     "veyra_wallpaper.py", "veyra_images.py", "updatectl.py",
-    "veyra_files.py", "veyra_terminal.py", "veyra_forge.py", "VERSION",
+    "veyra_files.py", "veyra_terminal.py", "veyra_forge.py", "veyra_widgets.py", "VERSION",
 )
 APP_DIR = Path.home() / ".local" / "share" / "macdock-glass"
 STATE_DIR = Path.home() / ".local" / "share" / "veyra-shell"
@@ -153,10 +153,10 @@ def _request_json_payload(url: str) -> Any:
             if exc.code == 404:
                 if _github_token():
                     raise LookupError(
-                        "GitHub nie udostępnił repozytorium lub wydań temu tokenowi. Sprawdź dostęp konta Johnecky7 do prywatnego repozytorium Johnecky7/Veyra."
+                        "GitHub nie udostępnił repozytorium lub wydania temu tokenowi. Sprawdź, czy repozytorium Johnecky7/Veyra-Desktop i tag wydania są dostępne."
                     ) from exc
                 raise LookupError(
-                    "Repozytorium Veyra jest prywatne. Zaloguj GitHub CLI poleceniem: gh auth login --hostname github.com --git-protocol https --web"
+                    "Nie znaleziono publicznego repozytorium lub wydania Veyra Desktop. Sprawdź kanał aktualizacji i połączenie z GitHubem."
                 ) from exc
             if exc.code == 403:
                 remaining = str(exc.headers.get("X-RateLimit-Remaining", "")) if exc.headers else ""
@@ -475,7 +475,7 @@ def _locate_source_root(archive: zipfile.ZipFile, temporary: Path) -> Path:
         with archive.open(info, "r") as source, target.open("xb") as output:
             shutil.copyfileobj(source, output, length=1024 * 1024)
         os.chmod(target, 0o755 if entry_mode & 0o111 else 0o644)
-    required = ("install.sh", "VERSION", "macdock.py", "updatectl.py", "assets", "mods")
+    required = ("install.sh", "VERSION", "macdock.py", "updatectl.py", "veyra_widgets.py", "assets", "mods")
     for name in required:
         if not (root / name).exists():
             raise RuntimeError(f"Archiwum nie zawiera wymaganego elementu: {name}")
@@ -535,6 +535,8 @@ def install_release(archive_path: Path, expected_version: str = "", app_dir: Pat
                 raise RuntimeError(f"Brakuje pliku wymaganej części Veyra: {filename}")
         if not (source_root / "assets").is_dir() or not (source_root / "mods").is_dir():
             raise RuntimeError("Archiwum nie zawiera pełnych zasobów i modułów Veyra.")
+        if not (source_root / "assets" / "veyra_widgets.py").is_file():
+            raise RuntimeError("Archiwum nie zawiera helperów pogody i multimediów Veyra.")
         # Compile all shipped Python files before touching the installed copy.
         compile_check = temporary / "compile-check"
         shutil.copytree(source_root, compile_check, ignore=shutil.ignore_patterns(".git", "__pycache__"))

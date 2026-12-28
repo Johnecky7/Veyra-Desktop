@@ -12,7 +12,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Python syntax
-        run: python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py tests/smoke_test.py
+        run: python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py updatectl.py tests/smoke_test.py
       - name: Shell syntax
         run: bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh
       - name: Validate X11 session entry
@@ -27,4 +27,9 @@ jobs:
           test -f assets/veyra-desktop/veyra-session.desktop
           bash -n assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
       - name: Static smoke tests
-        run: python tests/smoke_test.py
+        run: |
+          python tests/smoke_test.py
+          test -f assets/veyra_widgets.py
+          test -f assets/weather/sun.svg
+          test -f assets/weather/rain.svg
+          test -f assets/weather/snow.svg

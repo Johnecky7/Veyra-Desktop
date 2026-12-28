@@ -33,7 +33,7 @@ jobs:
 
       - name: Run project validation
         run: |
-          python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py tests/smoke_test.py
+          python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py updatectl.py tests/smoke_test.py
           bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh
           test -x veyra-session
           test -x veyra-session-launcher
@@ -45,6 +45,10 @@ jobs:
           test -f assets/veyra-desktop/veyra-session.desktop
           bash -n assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
           python tests/smoke_test.py
+          test -f assets/veyra_widgets.py
+          test -f assets/weather/sun.svg
+          test -f assets/weather/rain.svg
+          test -f assets/weather/snow.svg
 
       - name: Build complete source archive and release notes
         shell: bash

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-REPO="Johnecky7/Veyra"
+REPO="Johnecky7/Veyra-Desktop"
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VERSION="$(tr -d '\r\n' < "$SOURCE_DIR/VERSION")"
 TAG="v${VERSION}"
@@ -23,9 +23,12 @@ gh repo view "$REPO" >/dev/null 2>&1 || fail "Konto GitHub nie ma dostępu do $R
 info "Sprawdzam pełne źródła Veyra Desktop $VERSION"
 (
   cd "$SOURCE_DIR"
-  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py tests/smoke_test.py
+  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py tests/smoke_test.py
   bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
   python3 tests/smoke_test.py
+  test -f assets/veyra_widgets.py
+  test -f assets/weather/snow.svg
+  test -f assets/weather/rain.svg
 ) || fail "Walidacja projektu nie przeszła. Niczego nie wysłano na GitHub."
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/veyra-publish.XXXXXX")"
@@ -67,9 +70,12 @@ PY
 info "Waliduję dokładnie drzewo, które zostanie opublikowane"
 (
   cd "$CLONE_DIR"
-  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py tests/smoke_test.py
+  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py tests/smoke_test.py
   bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
   python3 tests/smoke_test.py
+  test -f assets/veyra_widgets.py
+  test -f assets/weather/snow.svg
+  test -f assets/weather/rain.svg
 ) || fail "Walidacja drzewa repozytorium nie przeszła."
 
 git -C "$CLONE_DIR" add -A

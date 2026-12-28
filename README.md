@@ -1,4 +1,4 @@
-# Veyra Desktop 0.10.0
+# Veyra Desktop 0.11.0
 
 Veyra Desktop is a separate X11 login session with the Veyra top bar, dock, launcher, overview and desktop tools. It is built on XFCE session services (xfce4-session, XFWM and xfdesktop) for compatibility; it is not a new compositor or a replacement window manager yet. The normal XFCE session remains available as a fallback. This ZIP is a complete installable source package and does not require cloning a Git repository.
 
@@ -8,8 +8,8 @@ The initial supported target is Ubuntu/Debian with an X11 display manager. Extra
 
 ```bash
 cd ~/Pobrane
-unzip -o veyra-shell-0.10.0.zip
-cd veyra-shell-0.10.0
+unzip -o veyra-shell-0.11.0.zip
+cd veyra-shell-0.11.0
 chmod +x install.sh
 ./install.sh
 veyra-shell --background
@@ -25,13 +25,16 @@ bash ~/.local/share/macdock-glass/assets/veyra-desktop/register-session.sh
 
 ## Public distribution
 
-The current update repository `Johnecky7/Veyra` is private. While it stays private, only accounts with repository access can download the release or use the in-app updater. Public installation for everyone requires publishing the source and GitHub Releases from a public repository; making a private repository public exposes its complete Git history and source code, so review that content before changing visibility.
+The public source repository and release channel is `Johnecky7/Veyra-Desktop`. The former `Johnecky7/Veyra` repository remains separate. Existing installations migrate from that old default channel to the public desktop repository on first launch of 0.11.0.
 
 ## GitHub Releases
 
-The complete project is hosted in `Johnecky7/Veyra`. Future versions are published by pushing a matching `vX.Y.Z` tag; GitHub Actions validates the source, builds the full ZIP asset and publishes the Release. The Veyra shell files and per-user session helpers update through Update Center; the session helper files are stored under the managed `assets/` tree so older 0.9.x updaters can deliver them too. Registering the new system-wide login session is a one-time privileged step (`bash ~/.local/share/macdock-glass/assets/veyra-desktop/register-session.sh`) because the updater deliberately does not execute downloaded installers as root.
+The complete project is hosted in the public repository `Johnecky7/Veyra-Desktop`. Future versions are published by pushing a matching `vX.Y.Z` tag; GitHub Actions validates the source, builds the full ZIP asset and publishes the Release. The Veyra shell files and per-user session helpers update through Update Center; the session helper files are stored under the managed `assets/` tree so older 0.9.x updaters can deliver them too. Registering the new system-wide login session is a one-time privileged step (`bash ~/.local/share/macdock-glass/assets/veyra-desktop/register-session.sh`) because the updater deliberately does not execute downloaded installers as root.
 
 ## Updates inside Veyra
+
+For the first upgrade from 0.10.0, download the public 0.11.0 ZIP and run `./install.sh` manually; the 0.10.0 build still points at the former private update channel. The 0.11.0 startup migrates that setting to the public repository. The installer also adds `playerctl` for MPRIS music controls. Later Veyra releases can be installed from Update Center.
+
 
 Open **Veyra Update Center** from the top bar. Veyra checks the configured Veyra GitHub Releases channel automatically every three minutes while the shell is running. A new stable Release produces a desktop notification and a persistent **Aktualizuj** action on the top bar. Open the panel to manually check again and read the expandable release history.
 
@@ -45,11 +48,11 @@ After an update, Veyra starts an independent 20-second watchdog. A confirmation 
 
 The updater never runs the downloaded `install.sh` and does not require root privileges to replace Veyra's user-owned files.
 
-## Private GitHub channel
+## Public GitHub channel
 
-The default Veyra update channel is `Johnecky7/Veyra`. If that repository is private, this computer must already have an authorized GitHub CLI session (`gh auth login`). Veyra reads the current CLI token at runtime; it does not save the token in Veyra settings. When access is unavailable, the Update Center displays a refresh error and does not pretend that no releases exist.
+The default update channel is the public repository `Johnecky7/Veyra-Desktop`; no `gh` login is needed to download public releases. Veyra still reports network failures separately from an empty release list.
 
-## What's new in 0.10.0
+## What's new in 0.11.0
 
 - Veyra Desktop is now listed as a separate login session; choose it at the display-manager greeter after installation.
 - The session keeps XFCE's proven session manager, window manager and desktop services while Veyra provides the visible shell.
@@ -60,6 +63,11 @@ The default Veyra update channel is `Johnecky7/Veyra`. If that repository is pri
 - Dragging remains threshold-based, so ordinary clicks still activate windows; workspace drops remain supported.
 
 - Added workspace badges (`P2`, `P3`…) to cards from other desktops and an explicit empty-state label when there are no application windows.
+
+- The bottom dock now shows the current MPRIS track instead of GPU polling; click to play/pause and right-click for track controls. The installer adds `playerctl`.
+- A colored weather card can protrude slightly below the top bar. Right-click it to keep weather inline or hide it. Icons reflect snow, rain, fog, cloud, sun and thunder conditions.
+- Dock icons are spaced more tightly and a short click-through app-icon bounce appears beside the pointer when launching applications.
+- Low-memory mode reduces several background polling rates and caches smaller source icons. Actual RAM use depends on running applications, drivers and compositor.
 
 ## Previous update features (0.9.4)
 
@@ -80,4 +88,4 @@ Karty otwartych okien na górnym pasku można przeciągać przed lub za inną ka
 
 ## Platform support
 
-Veyra Desktop 0.10.0 initially targets Ubuntu/Debian-family distributions with XFCE components and an X11 display manager (GDM, LightDM or SDDM). Wayland is not supported by this release because the shell uses GTK3/libwnck/X11 window-management integration. Other distributions may work when the matching XFCE/X11 packages are installed, but are not the release's tested installation target.
+Veyra Desktop 0.11.0 initially targets Ubuntu/Debian-family distributions with XFCE components and an X11 display manager (GDM, LightDM or SDDM). Wayland is not supported by this release because the shell uses GTK3/libwnck/X11 window-management integration. Other distributions may work when the matching XFCE/X11 packages are installed, but are not the release's tested installation target.

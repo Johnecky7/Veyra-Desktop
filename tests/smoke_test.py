@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PY_FILES = [
     'macdock.py', 'panelctl.py', 'shortcutctl.py', 'cursorctl.py', 'pointerfxctl.py',
     'desktopctl.py', 'wallpaperctl.py', 'veyra_files.py', 'veyra_terminal.py',
-    'veyra_forge.py', 'veyra_wallpaper.py', 'veyra_images.py', 'updatectl.py', 'tests/smoke_test.py'
+    'veyra_forge.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'updatectl.py', 'tests/smoke_test.py'
 ]
 
 def require(text: str, fragment: str, label: str):
@@ -24,7 +24,10 @@ def main():
     assert settings['theme'] in {'system', 'light', 'dark'}
     assert settings['weather_enabled'] is True
     assert settings['low_memory_mode'] is True
-    assert settings['wallpaper_mode'] == 'ambient' and settings['gpu_monitor_enabled'] is True
+    assert settings['wallpaper_mode'] == 'ambient' and settings['gpu_monitor_enabled'] is False
+    assert settings['music_widget_enabled'] is True and settings['launch_animation'] is True
+    assert settings['weather_display_mode'] == 'floating'
+    assert settings['update_repo'] == 'Johnecky7/Veyra-Desktop'
     assert settings['wallpaper_video_interval_seconds'] == 8
     for command in ('veyra-files', 'veyra-terminal', 'veyra-forge', 'veyra-wallpaper', 'veyra-images'):
         assert any(item.get('command') == [command] for item in launchers), f'Missing launcher {command}'
@@ -49,9 +52,10 @@ def main():
         ('/usr/local/bin/veyra-session', 'display-manager session executable'),
         ('Name=Veyra Desktop', 'greeter display name'),
         ('Type=Application', 'X session entry type'),
-        ('DesktopNames=Veyra:XFCE', 'separate desktop identity'),
+        ('X-LightDM-DesktopName=Veyra Desktop', 'LightDM session display name'),
     ]:
         require(session_desktop, fragment, label)
+    assert 'DesktopNames=' not in session_desktop, 'Avoid non-standard DesktopNames key rejected by desktop-file-validate'
     require(session_launcher, '.local/share/macdock-glass/assets/veyra-desktop/veyra-session', 'per-user Veyra session implementation')
     require(register_session, 'SESSION_FILES_DIR="$APP_DIR/assets/veyra-desktop"', 'session helpers stored in updater-managed assets')
     require(register_session, 'sudo install -D -m 755 "$SESSION_FILES_DIR/veyra-session-launcher"', 'system session launcher registration')
@@ -118,9 +122,6 @@ def main():
         ('VERSION = APP_VERSION', 'dynamic release version'),
         ('def _sync_wallpaper_cycle(self)', 'Live Scene timer'),
         ('"--no-reload"', 'low-cost video frame wallpaper updates'),
-        ('nvidia-smi', 'NVIDIA GPU usage'),
-        ('gpu_busy_percent', 'DRM GPU usage'),
-        ('self.gpu_box = Gtk.Box', 'dock GPU meter'),
         ('icon.pulse_minimize()', 'dock icon minimize pulse'),
         ('def set_minimize_icon_geometry(self, win, target=None)', 'native iconify target geometry'),
         ('win.set_icon_geometry(x, y', 'EWMH minimize target hint'),
@@ -132,6 +133,11 @@ def main():
         ('install_release(', 'one-click release installation'),
         ('def _restart_after_update(self)', 'post-update shell restart'),
         ('weather_enabled', 'topbar weather control'),
+        ('weather_float_window', 'floating weather card'),
+        ('DATA_DIR / "assets" / "weather"', 'colored weather SVG assets'),
+        ('playerctl', 'MPRIS music widget'),
+        ('class LaunchPointerAnimation', 'launch icon animation'),
+        ('cache_clear()', 'bounded icon cache invalidation'),
         ('GLib.timeout_add_seconds(1800, self._weather_timer_tick)', 'weather refresh interval'),
         ('self.settings["pointer_trail"] = False', 'no fullscreen cursor overlay'),
         ('class WorkspaceTransition', 'workspace transition'),
@@ -165,6 +171,7 @@ def main():
         ('Otwórz Veyra Images', 'image viewer settings page'),
     ]:
         require(main_src, fragment, label)
+    assert 'nvidia-smi' not in main_src and 'gpu_busy_percent' not in main_src and 'self.gpu_box' not in main_src, 'GPU polling widget must stay removed from the dock'
     require(main_src, "def _current_windows(self):", 'top-bar task window discovery')
     require(main_src, "def _task_workspace_number(win):", 'top-bar workspace marker')
     require(main_src, 'topbar-empty-tasks', 'visible empty state for task cards')
@@ -210,8 +217,21 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.10.0'
+    assert updater.APP_VERSION == '0.11.0'
+    widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
+    widgets = importlib.util.module_from_spec(widgets_spec)
+    assert widgets_spec.loader is not None
+    widgets_spec.loader.exec_module(widgets)
+    assert widgets.weather_condition(71) == ('Lekki śnieg', 'snow')
+    assert widgets.weather_condition(63) == ('Deszcz', 'rain')
+    assert widgets.weather_condition(0, is_day=False) == ('Bezchmurna noc', 'night')
+    players = ('Paused\tPodcast\tHost\tspotify\nPlaying\tSong A\tArtist A\tspotify')
+    current = widgets.parse_playerctl_output(players)
+    assert current and current['status'] == 'playing' and current['title'] == 'Song A'
+    assert widgets.parse_playerctl_output('') is None
+    assert widgets.compact_track_label(current, 12).endswith('…')
     assert 'VERSION' in updater.MANAGED_FILES
+    assert 'veyra_widgets.py' in updater.MANAGED_FILES
     assert 'veyra-session' not in updater.MANAGED_FILES, 'legacy 0.9.x updater transfers session helpers through assets/'
     assert callable(updater.check_release_catalog)
     require((ROOT / 'updatectl.py').read_text(encoding='utf-8'), 'GitHub odrzucił token logowania', 'actionable private GitHub authentication error')
@@ -333,6 +353,7 @@ def main():
             (source_root / managed).write_text('#!/usr/bin/env python3\n# new release\n', encoding='utf-8')
         for icon_name in updater.APP_ICONS:
             (source_root / 'assets' / f'{icon_name}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>\n', encoding='utf-8')
+        (source_root / 'assets' / 'veyra_widgets.py').write_text('# test widgets helper\n', encoding='utf-8')
         (source_root / 'mods' / 'new-mod.json').write_text('{"id":"new-mod"}\n', encoding='utf-8')
         update_zip = update_root / 'release.zip'
         with zipfile.ZipFile(update_zip, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
@@ -449,15 +470,17 @@ def main():
         assert parsed.getroot().tag.endswith('svg')
 
     install = (ROOT / 'install.sh').read_text(encoding='utf-8')
-    for fragment in ('veyra_wallpaper.py', 'veyra_images.py', 'wallpaperctl.py', 'updatectl.py', 'veyra-update-check', 'ffmpeg', 'veyra-wallpaper.desktop', 'veyra-images.desktop', 'desktopctl.py" enable'):
+    for fragment in ('veyra_wallpaper.py', 'veyra_images.py', 'wallpaperctl.py', 'updatectl.py', 'veyra-update-check', 'ffmpeg', 'veyra-wallpaper.desktop', 'veyra-images.desktop', 'desktopctl.py" enable', 'playerctl', 'veyra_widgets.py'):
         require(install, fragment, f'installer {fragment}')
     uninstall = (ROOT / 'uninstall.sh').read_text(encoding='utf-8')
     for fragment in ('wallpaperctl.py', 'veyra-wallpaper', 'veyra-images'):
         require(uninstall, fragment, f'uninstaller {fragment}')
     workflow = (ROOT / '.github/workflows/validate.yml').read_text(encoding='utf-8')
-    for fragment in ('wallpaperctl.py', 'veyra_wallpaper.py', 'veyra_images.py', 'register-session.sh', 'veyra-session'):
+    for fragment in ('wallpaperctl.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'register-session.sh', 'veyra-session'):
         require(workflow, fragment, f'CI {fragment}')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.10.0'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.11.0'
+    for key in ('sun', 'partly', 'cloud', 'fog', 'drizzle', 'rain', 'snow', 'thunder', 'night'):
+        assert (ROOT / 'assets/weather' / f'{key}.svg').is_file(), f'Missing weather icon {key}'
 
     # Exercise wallpaper backup/apply/restore against a fake xfconf, without X11.
     with tempfile.TemporaryDirectory(prefix='veyra-wallpaper-test-') as tmp:
@@ -502,7 +525,8 @@ def main():
         css_test = subprocess.run([sys.executable, '-c', test_script], env=env, capture_output=True, text=True, timeout=10)
         assert css_test.returncode == 0, css_test.stderr
 
-    print(f'Veyra Desktop {(ROOT / 'VERSION').read_text().strip()} static smoke tests: PASS')
+    release_version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    print(f'Veyra Desktop {release_version} static smoke tests: PASS')
 
 if __name__ == '__main__':
     main()

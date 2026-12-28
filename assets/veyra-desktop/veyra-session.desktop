@@ -6,5 +6,4 @@ Comment=Osobna sesja pulpitu Veyra oparta na XFCE i X11
 Exec=/usr/local/bin/veyra-session
 TryExec=/usr/local/bin/veyra-session
 Icon=preferences-desktop-display
-DesktopNames=Veyra:XFCE
 X-LightDM-DesktopName=Veyra Desktop

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.10.0 — separate X11 desktop session built on XFCE services."""
+"""Veyra Desktop 0.11.0 — optimized X11 desktop session built on XFCE services."""
 from __future__ import annotations
 
 import json
@@ -15,9 +15,21 @@ import signal
 import threading
 import urllib.request
 import shutil
+import importlib.util
 from urllib.parse import urlencode
 from pathlib import Path
 from typing import Any
+from functools import lru_cache
+
+_WIDGET_HELPERS_PATH = Path(__file__).resolve().parent / "assets" / "veyra_widgets.py"
+_WIDGET_HELPERS_SPEC = importlib.util.spec_from_file_location("veyra_widget_helpers", _WIDGET_HELPERS_PATH)
+if _WIDGET_HELPERS_SPEC is None or _WIDGET_HELPERS_SPEC.loader is None:
+    raise ImportError(f"Brakuje modułu widżetów Veyra: {_WIDGET_HELPERS_PATH}")
+_WIDGET_HELPERS = importlib.util.module_from_spec(_WIDGET_HELPERS_SPEC)
+_WIDGET_HELPERS_SPEC.loader.exec_module(_WIDGET_HELPERS)
+weather_condition = _WIDGET_HELPERS.weather_condition
+parse_playerctl_output = _WIDGET_HELPERS.parse_playerctl_output
+compact_track_label = _WIDGET_HELPERS.compact_track_label
 
 import gi
 
@@ -91,17 +103,19 @@ DEFAULT_SETTINGS = {
     "topbar_order": [], "panel_style": "liquid", "rainbow_animate": False,
     "panel_custom_color": "#6587bd", "show_workspace_switcher": True,
     "icon_theme": "system", "weather_enabled": True, "weather_text": "Pogoda",
+    "weather_display_mode": "floating", "music_widget_enabled": True, "music_refresh_seconds": 8,
+    "launch_animation": True,
     "low_memory_mode": True,
     "weather_location": "", "weather_latitude": None, "weather_longitude": None,
     "weather_updated": 0, "weather_error": "", "cursor_theme": "Veyra-Obsidian", "cursor_v091_migrated": True,
     "cursor_size": 24, "pointer_trail": False, "pointer_trail_length": 8,
     "pointer_trail_intensity": 58, "forge_profile": "balanced",
-    "forge_style": "dark", "update_repo": "Johnecky7/Veyra", "update_auto_check": True,
+    "forge_style": "dark", "update_repo": "Johnecky7/Veyra-Desktop", "update_auto_check": True,
     "update_last_check": 0, "update_later_version": "", "update_available_version": "", "update_cache": {},
     "wallpaper_mode": "ambient", "wallpaper_enabled": True,
     "wallpaper_file": "", "wallpaper_playlist": [], "wallpaper_index": 0,
     "wallpaper_interval_seconds": 720, "wallpaper_video_interval_seconds": 8,
-    "gpu_monitor_enabled": True,
+    "gpu_monitor_enabled": False,
     "gpu_refresh_seconds": 5, "performance_v080_migrated": False,
     "wallpaper_v080_initialized": False,
 }
@@ -385,6 +399,22 @@ rubberband, .rubberband { background-color: rgba(105,166,255,.22); border: 1px s
 """
 LIGHT_CSS += CLEAN_CSS
 DARK_CSS += CLEAN_CSS
+
+MEDIA_WIDGET_CSS = r"""
+/* Compact dock spacing and purpose-built weather/music/launch surfaces. */
+#dock-shell { padding-left: 4px; padding-right: 4px; }
+button.dock-item { min-width: 28px; min-height: 27px; padding: 0; margin: 0; border-radius: 8px; }
+button.music-widget { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.24); border-radius: 9px; color: inherit; padding: 2px 6px; min-height: 25px; }
+button.music-widget:hover { background: rgba(255,255,255,.28); }
+.music-widget-label { font-size: 9px; font-weight: bold; }
+#weather-float-shell { background-image: linear-gradient(135deg, rgba(255,255,255,.96), rgba(226,237,251,.92)); border: 1px solid rgba(255,255,255,.98); border-radius: 13px; padding: 3px 8px; box-shadow: 0 7px 22px rgba(20,35,58,.22); }
+button.weather-float-button { background: transparent; border: 0; border-radius: 10px; padding: 1px 2px; color: #20344f; }
+button.weather-float-button:hover { background: rgba(88,126,180,.12); }
+.weather-float-temp { color: #243a57; font-size: 12px; font-weight: bold; }
+#launch-feedback { background-image: linear-gradient(145deg, rgba(255,255,255,.93), rgba(218,229,247,.88)); border: 1px solid rgba(255,255,255,.98); border-radius: 15px; padding: 7px; box-shadow: 0 8px 26px rgba(14,26,45,.28); }
+"""
+LIGHT_CSS += MEDIA_WIDGET_CSS
+DARK_CSS += MEDIA_WIDGET_CSS
 
 
 
@@ -696,6 +726,7 @@ def setup_reorder_drag(widget: Gtk.Widget, payload: str, callback, *, source_ena
         print(f"Veyra Shell: przeciąganie elementu niedostępne: {exc}", file=sys.stderr)
 
 
+@lru_cache(maxsize=128)
 def icon_pixbuf(icon_name: str, size: int = 64):
     theme = _VEYRA_ICON_THEME or Gtk.IconTheme.get_default()
     for name in (icon_name, "application-x-executable"):
@@ -1083,10 +1114,10 @@ class DockIcon(Gtk.Button):
         self.set_relief(Gtk.ReliefStyle.NONE)
         self.get_style_context().add_class("dock-item")
         self.set_tooltip_text(item.get("name", "Aplikacja"))
-        self.set_size_request(max(34, round(40 * app.dock_scale_factor())), max(31, round(36 * app.dock_scale_factor())))
+        self.set_size_request(max(28, round(33 * app.dock_scale_factor())), max(26, round(30 * app.dock_scale_factor())))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.image = Gtk.Image()
-        self.source_pixbuf = icon_pixbuf(str(item.get("icon", "application-x-executable")), 256)
+        self.source_pixbuf = icon_pixbuf(str(item.get("icon", "application-x-executable")), 96)
         if self.source_pixbuf:
             self._set_icon_size(self.base_size)
         else:
@@ -1318,7 +1349,7 @@ class TopBar(Gtk.Window):
         # Some X11 clients do not emit a timely window-opened/name-changed
         # notification through libwnck. A light heartbeat guarantees that new
         # windows and workspace moves eventually appear in the task strip.
-        poll_seconds = 3 if self.app.settings.get("low_memory_mode", False) else 1
+        poll_seconds = 5 if self.app.settings.get("low_memory_mode", False) else 2
         self._task_poll_source = GLib.timeout_add_seconds(poll_seconds, self.refresh)
 
     def _build(self):
@@ -1390,15 +1421,66 @@ class TopBar(Gtk.Window):
         self.dividers.append(divider2)
         row.pack_start(divider2, False, False, 2)
 
-        self.weather_button = Gtk.Button(label="☁  —°")
+        self.weather_button = Gtk.Button()
         self.weather_button.set_name("topbar-weather")
         self.weather_button.set_focus_on_click(False)
         self.weather_button.get_style_context().add_class("topbar-button")
+        weather_inline = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.weather_inline_icon = Gtk.Image.new_from_icon_name("weather-clear-symbolic", Gtk.IconSize.MENU)
+        self.weather_inline_icon.set_pixel_size(17)
+        self.weather_inline_temp = Gtk.Label(label="—°")
+        weather_inline.pack_start(self.weather_inline_icon, False, False, 0)
+        weather_inline.pack_start(self.weather_inline_temp, False, False, 0)
+        self.weather_button.add(weather_inline)
         self.weather_button.set_tooltip_text("Pogoda · lokalizacja przybliżona na podstawie adresu IP")
         self.weather_button.connect("clicked", self._show_weather)
-        self.weather_button.set_no_show_all(not bool(self.app.settings.get("weather_enabled", False)))
+        self.weather_button.connect("button-press-event", self._weather_right_click)
+        self.weather_button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         row.pack_start(self.weather_button, False, False, 0)
         self.control_buttons.append(self.weather_button)
+
+        self.weather_float_window = Gtk.Window(title="Veyra Pogoda")
+        self.weather_float_window.set_decorated(False)
+        self.weather_float_window.set_resizable(False)
+        self.weather_float_window.set_keep_above(True)
+        self.weather_float_window.set_skip_taskbar_hint(True)
+        self.weather_float_window.set_skip_pager_hint(True)
+        self.weather_float_window.set_type_hint(Gdk.WindowTypeHint.DOCK)
+        self.weather_float_window.set_accept_focus(False)
+        self.weather_float_window.set_focus_on_map(False)
+        self.weather_float_window.stick()
+        self.weather_float_window.set_app_paintable(True)
+        float_visual = self.weather_float_window.get_screen().get_rgba_visual()
+        if float_visual:
+            self.weather_float_window.set_visual(float_visual)
+        float_shell = Gtk.EventBox()
+        float_shell.set_name("weather-float-shell")
+        float_shell.set_visible_window(True)
+        self.weather_float_button = Gtk.Button()
+        self.weather_float_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.weather_float_button.get_style_context().add_class("weather-float-button")
+        self.weather_float_button.set_focus_on_click(False)
+        float_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+        self.weather_float_icon = Gtk.Image.new_from_icon_name("weather-clear-symbolic", Gtk.IconSize.DIALOG)
+        self.weather_float_icon.set_pixel_size(26)
+        self.weather_float_temp = Gtk.Label(label="—°")
+        self.weather_float_temp.get_style_context().add_class("weather-float-temp")
+        float_row.pack_start(self.weather_float_icon, False, False, 0)
+        float_row.pack_start(self.weather_float_temp, False, False, 0)
+        self.weather_float_button.add(float_row)
+        self.weather_float_button.set_tooltip_text("Kliknij lub kliknij prawym przyciskiem, aby ustawić pogodę")
+        self.weather_float_button.connect("clicked", self._show_weather)
+        self.weather_float_button.connect("button-press-event", self._weather_right_click)
+        self.weather_float_button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        float_shell.add(self.weather_float_button)
+        self.weather_float_window.add(float_shell)
+        self.weather_float_window.set_default_size(132, 42)
+        self.weather_float_window.connect("realize", lambda *_: self._position_weather_float())
+        self.weather_float_window.hide()
+        self.weather_button.set_no_show_all(True)
+        self.weather_button.hide()
+        self.connect("hide", lambda *_: self.weather_float_window.hide())
+        self.connect("show", lambda *_: GLib.idle_add(self._apply_weather_mode))
 
         self.update_button = Gtk.Button()
         self.update_button.get_style_context().add_class("topbar-button")
@@ -1438,6 +1520,55 @@ class TopBar(Gtk.Window):
         self.move(self.app.monitor.x, self.app.monitor.y)
         # Reserve a slim top work area after the WM has mapped the dock window.
         GLib.timeout_add(260, self._apply_strut)
+        self._apply_weather_mode()
+
+    def _position_weather_float(self):
+        if not hasattr(self, "weather_float_window") or not self.weather_float_window.get_visible():
+            return False
+        self.app.refresh_monitor()
+        width, height = 132, 42
+        x = self.app.monitor.x + max(0, self.app.monitor.width - width - 18)
+        y = self.app.monitor.y + max(10, self.bar_height - 7)
+        self.weather_float_window.resize(width, height)
+        self.weather_float_window.move(x, y)
+        return False
+
+    def _apply_weather_mode(self):
+        if not hasattr(self, "weather_float_window"):
+            return False
+        enabled = bool(self.app.settings.get("weather_enabled", True))
+        mode = str(self.app.settings.get("weather_display_mode", "floating"))
+        inline = enabled and mode == "inline"
+        floating = enabled and mode != "inline"
+        self.weather_button.set_no_show_all(not inline)
+        self.weather_button.set_visible(inline)
+        if floating and self.get_visible() and not getattr(self.app, "_fullscreen_suppressed", False):
+            self.weather_float_window.show_all()
+            self._position_weather_float()
+        else:
+            self.weather_float_window.hide()
+        return False
+
+    def set_weather_display(self, icon_key, temperature, tooltip="Pogoda"):
+        asset = DATA_DIR / "assets" / "weather" / f"{icon_key}.svg"
+        if asset.is_file():
+            try:
+                inline_pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(asset), 18, 18, True)
+                float_pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(asset), 28, 28, True)
+                self.weather_inline_icon.set_from_pixbuf(inline_pixbuf)
+                self.weather_float_icon.set_from_pixbuf(float_pixbuf)
+            except Exception:
+                pass
+        self.weather_inline_temp.set_text(str(temperature))
+        self.weather_float_temp.set_text(str(temperature))
+        self.weather_button.set_tooltip_text(tooltip)
+        self.weather_float_button.set_tooltip_text(tooltip + " · kliknij prawym przyciskiem, aby zmienić sposób wyświetlania")
+
+    def _weather_right_click(self, _widget, event):
+        if getattr(event, "button", 0) == 3:
+            self._show_weather(_widget)
+            return True
+        return False
 
     def _remove_strut(self):
         """Remove EWMH work-area reservations before a fullscreen game takes over."""
@@ -1471,6 +1602,7 @@ class TopBar(Gtk.Window):
         for button in getattr(self, "task_buttons", []):
             button.set_size_request(max(76, round(102 * factor)), max(21, round(31 * factor)))
         GLib.timeout_add(120, self._apply_strut)
+        self._position_weather_float()
         self.refresh()
 
     def _tick_clock(self):
@@ -1857,6 +1989,16 @@ class TopBar(Gtk.Window):
             error_item = Gtk.MenuItem(label=f"Problem: {error[:72]}")
             error_item.set_sensitive(False)
             menu.append(error_item)
+        menu.append(Gtk.SeparatorMenuItem())
+        floating = Gtk.MenuItem(label="Wysunięta karta pogody")
+        floating.connect("activate", lambda *_: self._set_weather_mode("floating"))
+        menu.append(floating)
+        inline = Gtk.MenuItem(label="Tylko w górnym pasku")
+        inline.connect("activate", lambda *_: self._set_weather_mode("inline"))
+        menu.append(inline)
+        hide = Gtk.MenuItem(label="Ukryj pogodę")
+        hide.connect("activate", lambda *_: self._set_weather_mode("hidden"))
+        menu.append(hide)
         refresh = Gtk.MenuItem(label="Odśwież pogodę teraz")
         refresh.connect("activate", lambda *_: self.app.refresh_weather(force=True))
         menu.append(refresh)
@@ -1864,6 +2006,16 @@ class TopBar(Gtk.Window):
         prefs.connect("activate", lambda *_: self.app.open_preferences())
         menu.append(prefs)
         menu_popup(menu, widget)
+
+    def _set_weather_mode(self, mode):
+        if mode == "hidden":
+            self.app.settings["weather_enabled"] = False
+        else:
+            self.app.settings["weather_enabled"] = True
+            self.app.settings["weather_display_mode"] = mode
+        save_json(SETTINGS_FILE, self.app.settings)
+        self._apply_weather_mode()
+        self.app._sync_weather_timer()
 
     def _network_menu(self, widget):
         self.app.dock._network_menu(widget)
@@ -1943,7 +2095,7 @@ class MacDockWindow(Gtk.Window):
         self.icon_scroll.set_hexpand(True)
         self.icon_scroll.set_min_content_width(170)
         self.icon_scroll.set_max_content_height(72)
-        self.icon_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.icon_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         self.icon_scroll.add(self.icon_row)
         row.pack_start(self.icon_scroll, True, True, 0)
         self.icons: list[DockIcon] = []
@@ -1962,17 +2114,28 @@ class MacDockWindow(Gtk.Window):
         control.connect("clicked", self._open_control_center)
         row.pack_start(control, False, False, 0)
         self.utility_buttons.append(control)
-        self.gpu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        self.gpu_label = Gtk.Label(label="GPU —%")
-        self.gpu_label.set_name("gpu-label")
-        self.gpu_meter = Gtk.ProgressBar()
-        self.gpu_meter.get_style_context().add_class("gpu-meter")
-        self.gpu_meter.set_size_request(48, 5)
-        self.gpu_box.pack_start(self.gpu_label, False, False, 0)
-        self.gpu_box.pack_start(self.gpu_meter, False, False, 0)
-        self.gpu_box.set_tooltip_text("Użycie GPU i pamięć karty graficznej")
-        self.gpu_box.set_no_show_all(not bool(self.app.settings.get("gpu_monitor_enabled", True)))
-        row.pack_start(self.gpu_box, False, False, 3)
+        self.music_button = Gtk.Button()
+        self.music_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.music_button.get_style_context().add_class("music-widget")
+        self.music_button.set_focus_on_click(False)
+        music_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        self.music_icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic", Gtk.IconSize.MENU)
+        self.music_icon.set_pixel_size(15)
+        self.music_label = Gtk.Label(label="Brak muzyki")
+        self.music_label.set_ellipsize(3)
+        self.music_label.set_max_width_chars(19)
+        self.music_label.get_style_context().add_class("music-widget-label")
+        music_row.pack_start(self.music_icon, False, False, 0)
+        music_row.pack_start(self.music_label, True, True, 0)
+        self.music_button.add(music_row)
+        self.music_button.set_tooltip_text("Odtwarzacz MPRIS · kliknij, aby odtworzyć lub wstrzymać; prawy klik: sterowanie")
+        self.music_button.connect("clicked", self._music_toggle)
+        self.music_button.connect("button-press-event", self._music_context)
+        self.music_button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.music_button.set_no_show_all(not bool(self.app.settings.get("music_widget_enabled", True)))
+        row.pack_start(self.music_button, False, False, 2)
+        self._music_fetching = False
+        self.music_state = None
         self.clock = Gtk.Label(); self.clock.set_name("dock-clock")
         self.clock.set_no_show_all(not bool(self.app.settings.get("show_clock", True)))
         row.pack_start(self.clock, False, False, 0)
@@ -1981,58 +2144,98 @@ class MacDockWindow(Gtk.Window):
         self.add(shell)
         self._tick_clock()
         self.clock_source = GLib.timeout_add_seconds(1, self._tick_clock)
-        self._gpu_fetching = False
-        self._gpu_source = GLib.timeout_add_seconds(max(3, int(self.app.settings.get("gpu_refresh_seconds", 5))), self._tick_gpu)
+        self._music_source = GLib.timeout_add_seconds(max(5, int(self.app.settings.get("music_refresh_seconds", 8))), self._tick_music)
+        GLib.idle_add(self._tick_music)
 
-    def _tick_gpu(self):
-        if not getattr(self.app, "settings", {}).get("gpu_monitor_enabled", True):
+    def _apply_music_visibility(self):
+        visible = bool(self.app.settings.get("music_widget_enabled", True))
+        self.music_button.set_no_show_all(not visible)
+        self.music_button.set_visible(visible)
+        return False
+
+    def _tick_music(self):
+        if not self.app.settings.get("music_widget_enabled", True):
             return True
-        if getattr(self, "_gpu_fetching", False) or getattr(self.app, "_shutdown_started", False):
+        if self._music_fetching or getattr(self.app, "_shutdown_started", False):
             return True
-        self._gpu_fetching = True
+        self._music_fetching = True
         def worker():
-            usage = temperature = memory_used = memory_total = None
-            if shutil.which("nvidia-smi"):
+            state = None
+            error = ""
+            if shutil.which("playerctl"):
                 try:
-                    result = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total", "--format=csv,noheader,nounits"],
-                                            capture_output=True, text=True, timeout=1.2, check=False)
-                    if result.returncode == 0 and result.stdout.strip():
-                        fields = [x.strip() for x in result.stdout.splitlines()[0].split(",")]
-                        if len(fields) >= 4:
-                            usage, temperature, memory_used, memory_total = map(float, fields[:4])
-                except (OSError, subprocess.TimeoutExpired, ValueError):
-                    pass
-            if usage is None:
-                for busy_file in Path("/sys/class/drm").glob("card*/device/gpu_busy_percent"):
-                    try:
-                        usage = float(busy_file.read_text().strip())
-                        break
-                    except (OSError, ValueError):
-                        continue
-            GLib.idle_add(self._apply_gpu_stats, usage, temperature, memory_used, memory_total)
-        threading.Thread(target=worker, daemon=True, name="VeyraGPUProbe").start()
+                    result = subprocess.run(
+                        ["playerctl", "-a", "metadata", "--format", "{{status}}\t{{title}}\t{{artist}}\t{{playerName}}"],
+                        capture_output=True, text=True, timeout=1.8, check=False,
+                    )
+                    if result.returncode == 0:
+                        state = parse_playerctl_output(result.stdout)
+                    elif result.stderr.strip():
+                        error = result.stderr.strip()[:120]
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    error = str(exc)[:120]
+            else:
+                error = "Brak playerctl"
+            GLib.idle_add(self._apply_music_state, state, error)
+        threading.Thread(target=worker, daemon=True, name="VeyraMPRIS").start()
         return True
 
-    def _apply_gpu_stats(self, usage, temperature, memory_used, memory_total):
-        self._gpu_fetching = False
+    def _apply_music_state(self, state, error=""):
+        self._music_fetching = False
         if getattr(self.app, "_shutdown_started", False):
             return False
-        try:
-            if usage is None:
-                self.gpu_label.set_text("GPU —")
-                self.gpu_meter.set_fraction(0.0)
-                self.gpu_box.set_tooltip_text("Brak dostępnego czujnika użycia GPU. NVIDIA: nvidia-smi; Intel/AMD: sysfs DRM.")
-            else:
-                usage = max(0.0, min(100.0, float(usage)))
-                self.gpu_label.set_text(f"GPU {usage:.0f}%")
-                self.gpu_meter.set_fraction(usage / 100.0)
-                details = [f"Użycie GPU: {usage:.0f}%"]
-                if temperature is not None: details.append(f"Temperatura: {float(temperature):.0f}°C")
-                if memory_used is not None and memory_total is not None: details.append(f"VRAM: {float(memory_used)/1024:.1f}/{float(memory_total)/1024:.1f} GB")
-                self.gpu_box.set_tooltip_text(" · ".join(details))
-        except (RuntimeError, AttributeError):
-            return False
+        self.music_state = state
+        if state:
+            self.music_label.set_text(compact_track_label(state, 26))
+            title = str(state.get("title") or "Nieznany utwór")
+            artist = str(state.get("artist") or "")
+            player = str(state.get("player") or "Odtwarzacz")
+            status = str(state.get("status") or "unknown")
+            self.music_button.set_tooltip_text(f"{title} · {artist} · {player} · {status}\nKliknij: play/pause · prawy klik: sterowanie")
+            icon_name = "media-playback-start-symbolic" if status == "playing" else "audio-x-generic-symbolic"
+            self.music_icon.set_from_icon_name(icon_name, Gtk.IconSize.MENU)
+        else:
+            self.music_label.set_text("Brak muzyki")
+            self.music_icon.set_from_icon_name("audio-x-generic-symbolic", Gtk.IconSize.MENU)
+            suffix = f" ({error})" if error else ""
+            self.music_button.set_tooltip_text("Brak aktywnego utworu" + suffix + " · playerctl/MPRIS")
         return False
+
+    def _player_action(self, action):
+        if not shutil.which("playerctl"):
+            self.app.notify("Brakuje playerctl. Zainstaluj aktualizację Veyra 0.11.0.")
+            return
+        command = ["playerctl"]
+        if self.music_state and self.music_state.get("player"):
+            command.extend(["--player", self.music_state["player"]])
+        command.append(action)
+        try:
+            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            GLib.timeout_add(450, self._tick_music_once)
+        except OSError as exc:
+            self.app.notify(f"Nie udało się sterować odtwarzaczem: {exc}")
+
+    def _tick_music_once(self):
+        self._tick_music()
+        return False
+
+    def _music_toggle(self, *_args):
+        self._player_action("play-pause")
+
+    def _music_context(self, _button, event):
+        if getattr(event, "button", 0) != 3:
+            return False
+        menu = Gtk.Menu()
+        for label, action in (("Poprzedni utwór", "previous"), ("Odtwórz / wstrzymaj", "play-pause"), ("Następny utwór", "next")):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", lambda *_args, command=action: self._player_action(command))
+            menu.append(item)
+        menu.append(Gtk.SeparatorMenuItem())
+        refresh = Gtk.MenuItem(label="Odśwież informacje o utworze")
+        refresh.connect("activate", lambda *_: self._tick_music())
+        menu.append(refresh)
+        menu_popup(menu, _button)
+        return True
 
     def _append_icon(self, item):
         icon = DockIcon(item, self.app)
@@ -2065,11 +2268,8 @@ class MacDockWindow(Gtk.Window):
         utility_size = max(20, round(26 * factor))
         for button in getattr(self, "utility_buttons", []):
             button.set_size_request(utility_size, utility_size)
-        if hasattr(self, "gpu_box"):
-            gpu_visible = bool(self.app.settings.get("gpu_monitor_enabled", True))
-            self.gpu_box.set_no_show_all(not gpu_visible)
-            self.gpu_box.set_visible(gpu_visible)
-            self.gpu_meter.set_size_request(max(34, round(48 * factor)), max(4, round(5 * factor)))
+        self._apply_music_visibility()
+        self.music_button.set_size_request(max(96, round(138 * factor)), max(22, round(28 * factor)))
         divider_height = max(16, round(22 * factor))
         for divider in getattr(self, "dividers", []):
             divider.set_size_request(1, divider_height)
@@ -2260,7 +2460,7 @@ class MacDockWindow(Gtk.Window):
     def schedule_active_marker_refresh(self, *_args):
         # Keep the Wnck signal handler non-blocking and coalesce window bursts.
         if self._marker_refresh_source is None:
-            self._marker_refresh_source = GLib.timeout_add(140, self._run_active_marker_refresh)
+            self._marker_refresh_source = GLib.timeout_add(360 if self.app.settings.get("low_memory_mode", False) else 140, self._run_active_marker_refresh)
         return False
 
     def _run_active_marker_refresh(self):
@@ -2402,7 +2602,7 @@ class LauncherOverlay(Gtk.Window):
         for label, command, icon in quick_buttons:
             button = Gtk.Button(label=label)
             button.get_style_context().add_class("launcher-quick")
-            button.connect("clicked", lambda _b, c=command: (self.hide(), launch_detached(c)))
+            button.connect("clicked", lambda _b, c=command, i=icon, n=label: (self.hide(), self.app.launch({"command": c, "icon": i, "name": n})))
             quick.pack_start(button, True, True, 0)
         panel.pack_start(quick, False, False, 0)
         power = Gtk.Button(label="Zasilanie  ·  Wyloguj / Uruchom ponownie / Wyłącz")
@@ -2548,6 +2748,8 @@ class LauncherOverlay(Gtk.Window):
     def _launch_app(self, _button, info):
         try:
             info.launch([], None)
+            icon = info.get_icon()
+            self.app.launch_feedback.play(icon if icon else "application-x-executable")
         except Exception as exc:
             self.app.notify(f"Nie udało się uruchomić {info.get_name()}: {exc}")
         self.hide()
@@ -3189,6 +3391,104 @@ class MinimizeAnimation:
         self.hide()
 
 
+class LaunchPointerAnimation(Gtk.Window):
+    """A short, click-through app-icon bounce next to the pointer on launch."""
+    def __init__(self, app):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.app = app
+        self.set_title("Veyra Launch Feedback")
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_keep_above(True)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_type_hint(Gdk.WindowTypeHint.TOOLTIP)
+        self.set_accept_focus(False)
+        self.set_focus_on_map(False)
+        self.set_app_paintable(True)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        shell = Gtk.EventBox()
+        shell.set_name("launch-feedback")
+        shell.set_visible_window(True)
+        self.image = Gtk.Image()
+        self.image.set_pixel_size(36)
+        shell.add(self.image)
+        self.add(shell)
+        self.set_default_size(54, 54)
+        self._source = None
+        self._started = 0.0
+
+    def play(self, icon_name="application-x-executable"):
+        if (not self.app.settings.get("launch_animation", True)
+                or self.app.settings.get("reduced_motion", False)
+                or getattr(self.app, "_shutdown_started", False)
+                or getattr(self.app, "_fullscreen_suppressed", False)):
+            return
+        self.stop()
+        if isinstance(icon_name, str):
+            pixbuf = icon_pixbuf(icon_name or "application-x-executable", 48)
+        else:
+            pixbuf = app_icon_pixbuf(icon_name, 48)
+        if pixbuf is not None:
+            self.image.set_from_pixbuf(pixbuf)
+        else:
+            self.image.set_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
+        self.set_opacity(0.96)
+        try:
+            display = Gdk.Display.get_default()
+            seat = display.get_default_seat() if display else None
+            pointer = seat.get_pointer() if seat else None
+            if pointer is None:
+                return
+            _screen, x, y = pointer.get_position()
+            self.move(int(x + 18), int(y - 66))
+            self.show_all()
+            window = self.get_window()
+            if window is None or not hasattr(window, "set_pass_through"):
+                self.hide()
+                return
+            window.set_pass_through(True)
+        except Exception:
+            self.hide()
+            return
+        self._started = time.monotonic()
+        self._source = GLib.timeout_add(32, self._tick)
+
+    def _tick(self):
+        if getattr(self.app, "_shutdown_started", False):
+            self.stop()
+            return False
+        elapsed = time.monotonic() - self._started
+        duration = 0.78
+        progress = min(1.0, elapsed / duration)
+        try:
+            display = Gdk.Display.get_default()
+            seat = display.get_default_seat() if display else None
+            pointer = seat.get_pointer() if seat else None
+            if pointer is None:
+                self.stop()
+                return False
+            _screen, x, y = pointer.get_position()
+            bounce = abs(math.sin(progress * math.pi * 3.2)) * (18.0 * (1.0 - progress * .45))
+            self.move(int(x + 18), int(y - 66 - bounce))
+            self.set_opacity(max(0.0, .96 * (1.0 - max(0.0, (progress - .68) / .32))))
+        except Exception:
+            self.stop()
+            return False
+        if progress >= 1.0:
+            self.stop()
+            return False
+        return True
+
+    def stop(self):
+        if self._source:
+            remove_glib_source(self._source)
+            self._source = None
+        self.hide()
+
+
 class MacDockApp:
     def __init__(self):
         desktop_names = {part.casefold() for part in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":") if part}
@@ -3220,12 +3520,16 @@ class MacDockApp:
                 item.update({"name": "Veyra Terminal", "icon": "veyra-terminal", "command": ["veyra-terminal"], "match": ["veyra-terminal", "veyra terminal"]})
         loaded_settings = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
         self.settings = {**DEFAULT_SETTINGS, **loaded_settings} if isinstance(loaded_settings, dict) else DEFAULT_SETTINGS.copy()
-        # One-time setup for the private Veyra project repository. Private Release
-        # checks use an existing GitHub CLI login and never store its token.
-        if not self.settings.get("update_v092_repo_migrated"):
-            if not str(self.settings.get("update_repo", "") or "").strip():
-                self.settings["update_repo"] = "Johnecky7/Veyra"
-            self.settings["update_v092_repo_migrated"] = True
+        # Move the old private 0.10 channel to the public desktop repository once.
+        if not self.settings.get("update_public_repo_v011_migrated"):
+            old_repo = str(self.settings.get("update_repo", "") or "").strip()
+            if old_repo in ("", "Johnecky7/Veyra"):
+                self.settings["update_repo"] = "Johnecky7/Veyra-Desktop"
+            self.settings["update_public_repo_v011_migrated"] = True
+        self.settings.setdefault("weather_display_mode", "floating")
+        self.settings.setdefault("music_widget_enabled", True)
+        self.settings.setdefault("launch_animation", True)
+        self.settings["gpu_monitor_enabled"] = False
         # Activate the custom black Veyra pointer once on upgrade; later choices
         # (including "Systemowy") are respected and are not overwritten.
         if not self.settings.get("cursor_v091_migrated"):
@@ -3238,6 +3542,7 @@ class MacDockApp:
             self.settings["gpu_monitor_enabled"] = True
             self.settings["low_memory_mode"] = True
             self.settings["performance_v080_migrated"] = True
+        self.settings["gpu_monitor_enabled"] = False
         # First-run Veyra Aurora wallpaper. Preserve a photo/video selected in
         # Veyra Wallpaper even if the user opened that companion app before the shell.
         if not self.settings.get("wallpaper_v080_initialized"):
@@ -3309,6 +3614,7 @@ class MacDockApp:
         self.overview = OverviewOverlay(self)
         self.window_switcher = AppSwitcher(self)
         self.minimize_overlay = MinimizeAnimation(self)
+        self.launch_feedback = LaunchPointerAnimation(self)
         self.pointer_fx = None  # Fullscreen cursor overlays are disabled for input safety.
         self.control_sock = None
         self.control_poll = None
@@ -3323,12 +3629,12 @@ class MacDockApp:
         self._fullscreen_suppressed = False
         self._fullscreen_candidate = None
         self._fullscreen_candidate_since = 0.0
-        self._fullscreen_watch_source = GLib.timeout_add(200, self._watch_fullscreen_window)
+        self._fullscreen_watch_source = GLib.timeout_add(500 if self.settings.get("low_memory_mode", False) else 280, self._watch_fullscreen_window)
         # Poll the bottom edge so the auto-hidden dock can be revealed reliably
         # even when the off-screen 2px dock sensor misses an EnterNotify event.
-        edge_interval = 160 if self.settings.get("low_memory_mode", False) else 90
+        edge_interval = 320 if self.settings.get("low_memory_mode", False) else 140
         self.edge_watch_source = GLib.timeout_add(edge_interval, self._watch_dock_edge)
-        self.ui_refresh_interval = 3000 if self.settings.get("low_memory_mode", False) else 1500
+        self.ui_refresh_interval = 5000 if self.settings.get("low_memory_mode", False) else 2500
         self.ui_refresh_source = GLib.timeout_add(self.ui_refresh_interval, self.refresh_ui)
         self.weather_source = None
         self._weather_fetching = False
@@ -3356,6 +3662,7 @@ class MacDockApp:
             theme.set_custom_theme("Papirus" if selected == "Papirus" else "Veyra" if selected == "Veyra" else None)
             if selected not in ("Papirus", "Veyra") or theme.has_icon("folder"):
                 _VEYRA_ICON_THEME = theme
+                icon_pixbuf.cache_clear()
             else:
                 _VEYRA_ICON_THEME = Gtk.IconTheme.get_default()
         except Exception:
@@ -3530,6 +3837,7 @@ class MacDockApp:
             self.topbar.set_keep_above(False)
             self.dock.set_keep_above(False)
             self.topbar.hide()
+            self.topbar.weather_float_window.hide()
             self.dock.hide()
             # Workspace transitions are panel-local and never map a desktop overlay.
             if getattr(self, "transition", None) is not None:
@@ -3539,6 +3847,7 @@ class MacDockApp:
         # Fullscreen ended: restore the shell's regular stacking and panel geometry.
         self.topbar.set_keep_above(True)
         self.topbar.show()
+        self.topbar._apply_weather_mode()
         self.topbar.refresh()
         GLib.timeout_add(180, self.topbar._apply_strut)
 
@@ -3570,7 +3879,7 @@ class MacDockApp:
             self.control_sock.bind(str(CONTROL_SOCKET))
             os.chmod(CONTROL_SOCKET, 0o600)
             self.control_sock.setblocking(False)
-            self.control_poll = GLib.timeout_add(70, self._poll_control_socket)
+            self.control_poll = GLib.timeout_add(280 if self.settings.get("low_memory_mode", False) else 90, self._poll_control_socket)
         except OSError as exc:
             print(f"Veyra Shell: nie można uruchomić kanału skrótów: {exc}", file=sys.stderr)
             if self.control_sock:
@@ -3635,7 +3944,7 @@ class MacDockApp:
         self.theme = detect_theme(self.settings)
         self._theme_choice = self.settings.get("theme", "system")
         add_css(self.theme, self.settings)
-        wanted_interval = 3000 if self.settings.get("low_memory_mode", False) else 1500
+        wanted_interval = 5000 if self.settings.get("low_memory_mode", False) else 2500
         if wanted_interval != self.ui_refresh_interval:
             if self.ui_refresh_source:
                 remove_glib_source(self.ui_refresh_source)
@@ -3648,14 +3957,11 @@ class MacDockApp:
         cursorctl = DATA_DIR / "cursorctl.py"
         if cursorctl.exists():
             subprocess.run([sys.executable, str(cursorctl), "apply", self.settings.get("cursor_theme", "system"), str(self.settings.get("cursor_size", 24))], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        weather_on = bool(self.settings.get("weather_enabled", False))
-        self.topbar.weather_button.set_no_show_all(not weather_on)
-        self.topbar.weather_button.set_visible(weather_on)
+        self.topbar._apply_weather_mode()
+        self.dock._apply_music_visibility()
+        self.dock._tick_music()
         self.dock.clock.set_visible(bool(self.settings.get("show_clock", True)))
         self.dock.workspace_switcher.set_visible(bool(self.settings.get("show_workspace_switcher", True)))
-        gpu_visible = bool(self.settings.get("gpu_monitor_enabled", True))
-        self.dock.gpu_box.set_no_show_all(not gpu_visible)
-        self.dock.gpu_box.set_visible(gpu_visible)
         self._sync_wallpaper_cycle()
         if self.settings.get("dock_auto_hide", True):
             self.dock._schedule_hide()
@@ -3802,26 +4108,10 @@ class MacDockApp:
                     raise RuntimeError("Serwis pogodowy nie zwrócił aktualnych warunków")
                 code = int(current.get("weather_code", 0))
                 is_day = bool(int(current.get("is_day", 1)))
-                conditions = {
-                    0: ("Bezchmurnie", "☀" if is_day else "☾"),
-                    1: ("Przeważnie pogodnie", "🌤" if is_day else "☾"),
-                    2: ("Częściowe zachmurzenie", "⛅"),
-                    3: ("Pochmurno", "☁"),
-                    45: ("Mgła", "🌫"), 48: ("Mgła osadzająca szadź", "🌫"),
-                    51: ("Lekka mżawka", "🌦"), 53: ("Mżawka", "🌦"), 55: ("Intensywna mżawka", "🌧"),
-                    56: ("Marznąca mżawka", "🌧"), 57: ("Marznąca mżawka", "🌧"),
-                    61: ("Lekki deszcz", "🌦"), 63: ("Deszcz", "🌧"), 65: ("Silny deszcz", "🌧"),
-                    66: ("Marznący deszcz", "🌧"), 67: ("Silny marznący deszcz", "🌧"),
-                    71: ("Lekki śnieg", "🌨"), 73: ("Śnieg", "❄"), 75: ("Intensywny śnieg", "❄"),
-                    77: ("Śnieg ziarnisty", "❄"), 80: ("Przelotny deszcz", "🌦"),
-                    81: ("Przelotne opady", "🌧"), 82: ("Ulewne przelotne opady", "🌧"),
-                    85: ("Przelotny śnieg", "🌨"), 86: ("Silny przelotny śnieg", "❄"),
-                    95: ("Burza", "⛈"), 96: ("Burza z gradem", "⛈"), 99: ("Silna burza z gradem", "⛈"),
-                }
-                description, symbol = conditions.get(code, ("Warunki zmienne", "🌤"))
+                description, icon_key = weather_condition(code, is_day)
                 result_data = {
                     "latitude": latitude, "longitude": longitude, "location": location,
-                    "description": description, "symbol": symbol,
+                    "description": description, "weather_icon": icon_key,
                     "temperature": round(float(current["temperature_2m"])),
                     "feels_like": round(float(current.get("apparent_temperature", current["temperature_2m"]))),
                     "precipitation": float(current.get("precipitation", 0.0)),
@@ -3841,28 +4131,26 @@ class MacDockApp:
         if not data:
             message = (error_text or "brak połączenia").replace("\n", " ")[:100]
             self.settings["weather_error"] = message
-            self.topbar.weather_button.set_tooltip_text(f"Nie udało się pobrać pogody: {message}. Kliknij, aby ponowić próbę.")
-            if not self.settings.get("weather_updated"):
-                self.topbar.weather_button.set_label("☁  —°")
+            self.topbar.set_weather_display("cloud", "—°", f"Nie udało się pobrać pogody: {message}. Kliknij, aby ponowić próbę.")
             save_json(SETTINGS_FILE, self.settings)
             return False
 
         location = str(data.get("location", "Twoja okolica")).strip() or "Twoja okolica"
         description = str(data.get("description", "Warunki zmienne"))
-        symbol = str(data.get("symbol", "🌤"))
+        icon_key = str(data.get("weather_icon", "partly"))
         temperature = int(data.get("temperature", 0))
         feels_like = int(data.get("feels_like", temperature))
         wind_speed = int(data.get("wind_speed", 0))
         precipitation = float(data.get("precipitation", 0.0))
-        self.topbar.weather_button.set_label(f"{symbol}  {temperature}°")
-        self.topbar.weather_button.set_tooltip_text(
+        tooltip = (
             f"{description} · odczuwalna {feels_like}°C · wiatr {wind_speed} km/h · "
             f"opad {precipitation:g} mm · {location} (lokalizacja przybliżona z IP)"
         )
+        self.topbar.set_weather_display(icon_key, f"{temperature}°", tooltip)
         self.settings.update({
             "weather_location": location, "weather_latitude": float(data["latitude"]),
             "weather_longitude": float(data["longitude"]),
-            "weather_text": f"{symbol} {temperature}°C · {description}",
+            "weather_text": f"{temperature}°C · {description}",
             "weather_updated": int(time.time()), "weather_error": "",
         })
         save_json(SETTINGS_FILE, self.settings)
@@ -3872,11 +4160,21 @@ class MacDockApp:
         if getattr(self, "_sources_closed", False):
             return
         self._sources_closed = True
+        launch_feedback = getattr(self, "launch_feedback", None)
+        if launch_feedback is not None:
+            launch_feedback.stop()
+        topbar = getattr(self, "topbar", None)
+        weather_float = getattr(topbar, "weather_float_window", None) if topbar is not None else None
+        if weather_float is not None:
+            try:
+                weather_float.destroy()
+            except Exception:
+                pass
         for window_name in ("transition", "overview", "window_switcher", "minimize_overlay", "launcher_overlay", "topbar", "dock"):
             window = getattr(self, window_name, None)
             if window is None:
                 continue
-            for source_attr in ("frame_source", "commit_timer", "hide_timer", "_marker_refresh_source", "_animation_source", "_gpu_source", "clock_source", "_refresh_source", "_active_process_source"):
+            for source_attr in ("frame_source", "commit_timer", "hide_timer", "_marker_refresh_source", "_animation_source", "_music_source", "clock_source", "_refresh_source", "_active_process_source"):
                 source_id = getattr(window, source_attr, None)
                 if source_id:
                     remove_glib_source(source_id)
@@ -4146,6 +4444,7 @@ class MacDockApp:
             return
         try:
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self.launch_feedback.play(item.get("icon", "application-x-executable"))
         except FileNotFoundError:
             self.notify(f"Nie znaleziono polecenia: {command[0]}")
         except Exception as exc:
@@ -4634,7 +4933,7 @@ class MacDockApp:
                     update_now_button.set_sensitive(False)
                     status.set_text(
                         "Nie udało się odświeżyć danych z GitHuba i nie ma jeszcze zapisanej historii. "
-                        f"Sprawdź połączenie lub dostęp do prywatnych wydań. Szczegóły: {result['error']}"
+                        f"Sprawdź połączenie i dostęp do publicznego repozytorium. Szczegóły: {result['error']}"
                     )
                 return
             info_box["info"] = result
@@ -4674,7 +4973,7 @@ class MacDockApp:
                 self._set_update_indicator(False)
 
         def do_check(*_args):
-            repo = str(self.settings.get("update_repo") or "Johnecky7/Veyra").strip()
+            repo = str(self.settings.get("update_repo") or "Johnecky7/Veyra-Desktop").strip()
             self.settings["update_repo"] = repo
             self.settings["update_later_version"] = ""
             save_json(SETTINGS_FILE, self.settings)
@@ -4795,9 +5094,15 @@ class MacDockApp:
         low_memory = Gtk.CheckButton(label="Tryb oszczędny Veyra · rzadsze odświeżanie interfejsu")
         low_memory.set_active(bool(self.settings.get("low_memory_mode", False)))
         general.pack_start(low_memory, False, False, 0)
-        weather_enabled = Gtk.CheckButton(label="Pogoda na górnym pasku (orientacyjna lokalizacja z IP)")
+        weather_enabled = Gtk.CheckButton(label="Pogoda w górnej części pulpitu (kolorowa karta)")
         weather_enabled.set_active(bool(self.settings.get("weather_enabled", False)))
         general.pack_start(weather_enabled, False, False, 0)
+        music_enabled = Gtk.CheckButton(label="Pokazuj aktualnie odtwarzaną muzykę na dolnym docku")
+        music_enabled.set_active(bool(self.settings.get("music_widget_enabled", True)))
+        general.pack_start(music_enabled, False, False, 0)
+        launch_animation = Gtk.CheckButton(label="Animuj ikonę przy kursorze podczas uruchamiania aplikacji")
+        launch_animation.set_active(bool(self.settings.get("launch_animation", True)))
+        general.pack_start(launch_animation, False, False, 0)
         delay_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         delay_row.pack_start(Gtk.Label(label="Opóźnienie chowania docka", xalign=0), True, True, 0)
         delay = Gtk.SpinButton.new_with_range(150, 1800, 50)
@@ -4922,10 +5227,7 @@ class MacDockApp:
         image_open.get_style_context().add_class("popover-action")
         image_open.connect("clicked", lambda *_: launch_detached(["veyra-images"]))
         wallpaper_page.pack_start(image_open, False, False, 0)
-        gpu_enabled = Gtk.CheckButton(label="Pokazuj użycie GPU na dolnym docku")
-        gpu_enabled.set_active(bool(self.settings.get("gpu_monitor_enabled", True)))
-        wallpaper_page.pack_start(gpu_enabled, False, False, 0)
-        hud_note = Gtk.Label(label="Na górnym pasku widzisz zegar i pogodę. Na dole dock pokazuje obciążenie GPU; NVIDIA używa nvidia-smi, a AMD/Intel odczytuje dostępny czujnik DRM. Pogoda korzysta z przybliżonej lokalizacji IP.", xalign=0, wrap=True)
+        hud_note = Gtk.Label(label="Pogoda wykorzystuje Open-Meteo i przybliżoną lokalizację IP. Dolny dock może pokazywać bieżący utwór z odtwarzacza zgodnego z MPRIS (playerctl).", xalign=0, wrap=True)
         hud_note.get_style_context().add_class("popover-subtitle")
         wallpaper_page.pack_start(hud_note, False, False, 0)
         notebook.append_page(wallpaper_page, Gtk.Label(label="Tapeta i HUD"))
@@ -4953,6 +5255,9 @@ class MacDockApp:
                 "reduced_motion": motion.get_active(),
                 "low_memory_mode": low_memory.get_active(),
                 "weather_enabled": weather_enabled.get_active(),
+                "music_widget_enabled": music_enabled.get_active(),
+                "launch_animation": launch_animation.get_active(),
+                "gpu_monitor_enabled": False,
                 "pointer_trail": False,
                 "cursor_theme": cursor_combo.get_active_id() or "system",
                 "cursor_size": int(cursor_size.get_value()),
@@ -4967,16 +5272,16 @@ class MacDockApp:
                 "dock_icon_size": int(icon_size.get_value()),
                 "panel_style": style_combo.get_active_id() or "liquid",
                 "rainbow_animate": bool(rainbow_motion.get_active()),
-                "gpu_monitor_enabled": bool(gpu_enabled.get_active()),
+                "weather_display_mode": str(self.settings.get("weather_display_mode") or "floating"),
                 "panel_custom_color": "#{:02x}{:02x}{:02x}".format(
                     int(color_button.get_rgba().red * 255),
                     int(color_button.get_rgba().green * 255),
                     int(color_button.get_rgba().blue * 255)),
-                "update_repo": str(self.settings.get("update_repo") or "Johnecky7/Veyra"),
+                "update_repo": str(self.settings.get("update_repo") or "Johnecky7/Veyra-Desktop"),
                 "update_auto_check": bool(update_auto.get_active()),
             })
             save_json(SETTINGS_FILE, self.settings)
-            wanted_interval = 3000 if self.settings.get("low_memory_mode", False) else 1500
+            wanted_interval = 5000 if self.settings.get("low_memory_mode", False) else 2500
             if wanted_interval != self.ui_refresh_interval:
                 if self.ui_refresh_source:
                     remove_glib_source(self.ui_refresh_source)
@@ -4994,18 +5299,15 @@ class MacDockApp:
             self._sync_rainbow_animation()
             self.apply_icon_theme()
             self.apply_panel_scale()
-            weather_on = bool(self.settings.get("weather_enabled", False))
-            self.topbar.weather_button.set_no_show_all(not weather_on)
-            self.topbar.weather_button.set_visible(weather_on)
+            self.topbar._apply_weather_mode()
             self._sync_weather_timer()
+            self.dock._apply_music_visibility()
+            self.dock._tick_music()
             if self.pointer_fx is not None:
                 self.pointer_fx.destroy()
                 self.pointer_fx = None
             self.dock.clock.set_visible(bool(self.settings.get("show_clock", True)))
             self.dock.workspace_switcher.set_visible(bool(self.settings.get("show_workspace_switcher", True)))
-            gpu_visible = bool(self.settings.get("gpu_monitor_enabled", True))
-            self.dock.gpu_box.set_no_show_all(not gpu_visible)
-            self.dock.gpu_box.set_visible(gpu_visible)
             self._sync_wallpaper_cycle()
             if self.settings.get("dock_auto_hide", True):
                 self.dock.hide_dock()

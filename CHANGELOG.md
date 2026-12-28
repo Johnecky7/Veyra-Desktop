@@ -1,3 +1,12 @@
+## 0.11.0 — Optymalizacja, pogoda i multimedia
+
+- Ograniczono częstotliwość odpytywania libwnck, fullscreen, krawędzi docka i kanału skrótów w trybie oszczędnym; zmniejszono rozmiar źródłowych ikon i dodano ograniczony cache pixbufów.
+- Usunięto cykliczne odpytywanie czujników GPU z docka. W tym miejscu wyświetla się teraz tytuł aktualnie odtwarzanego utworu przez MPRIS/playerctl. Kliknięcie przełącza odtwarzanie, a menu kontekstowe daje poprzedni/następny utwór i odświeżenie.
+- Dodano kolorową kartę pogody z osobnymi ikonami SVG dla słońca, chmur, deszczu, śniegu, mgły i burzy. Karta domyślnie lekko wysuwa się spod górnego paska; prawy klik pozwala przełączyć ją do paska albo ukryć.
+- Zmniejszono odstępy między ikonami dolnego docka.
+- Dodano krótką animację ikony aplikacji podążającej przy wskaźniku podczas uruchamiania. Okno animacji jest click-through; animację można wyłączyć w preferencjach, a ustawienie „Ogranicz animacje” ją respektuje.
+- Przeniesiono domyślny kanał aktualizacji do publicznego repozytorium `Johnecky7/Veyra-Desktop`; istniejące ustawienia z prywatnego kanału są migrowane jednorazowo.
+
 ## 0.10.0 — Veyra Desktop: osobna sesja pulpitu
 
 - Zmieniono główną nazwę środowiska w powiadomieniach i preferencjach na „Veyra Desktop”; nazwy wewnętrznych okien X11 pozostały stabilne dla menedżera okien.

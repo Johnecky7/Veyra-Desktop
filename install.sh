@@ -32,7 +32,7 @@ sudo apt install -y \
   pulseaudio-utils pavucontrol network-manager network-manager-gnome \
   gir1.2-vte-2.91 fonts-inter fonts-jetbrains-mono fonts-noto-color-emoji papirus-icon-theme \
   gvfs gvfs-backends xdg-utils desktop-file-utils libnotify-bin x11-utils \
-  librsvg2-bin x11-apps ffmpeg
+  librsvg2-bin x11-apps ffmpeg playerctl
 
 # Ask an older build to remove its pointer overlay before shutting it down.
 # Then stop it completely; terminating the owning X11 client destroys any stale
@@ -59,6 +59,7 @@ if [[ -f "$APP_DIR/panelctl.py" ]]; then
 fi
 mkdir -p "$APP_DIR" "$BIN_DIR" "$CONFIG_DIR" "$AUTOSTART_DIR" "$APPLICATIONS_DIR" "$ICON_DIR" "$MOD_DIR" "$TEMPLATE_DIR"
 install -m 755 "$SOURCE_DIR/macdock.py" "$APP_DIR/macdock.py"
+install -m 644 "$SOURCE_DIR/veyra_widgets.py" "$APP_DIR/veyra_widgets.py"
 install -m 755 "$SOURCE_DIR/panelctl.py" "$APP_DIR/panelctl.py"
 install -m 755 "$SOURCE_DIR/shortcutctl.py" "$APP_DIR/shortcutctl.py"
 install -m 755 "$SOURCE_DIR/cursorctl.py" "$APP_DIR/cursorctl.py"
