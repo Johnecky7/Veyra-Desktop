@@ -48,7 +48,8 @@ MANAGED_FILES = (
     "macdock.py", "panelctl.py", "shortcutctl.py", "cursorctl.py",
     "pointerfxctl.py", "desktopctl.py", "wallpaperctl.py",
     "veyra_wallpaper.py", "veyra_images.py", "updatectl.py",
-    "veyra_files.py", "veyra_terminal.py", "veyra_forge.py", "veyra_widgets.py", "VERSION",
+    "veyra_files.py", "veyra_terminal.py", "veyra_forge.py", "veyra_widgets.py",
+    "veyra_wayland_shell.py", "VERSION",
 )
 APP_DIR = Path.home() / ".local" / "share" / "macdock-glass"
 STATE_DIR = Path.home() / ".local" / "share" / "veyra-shell"
@@ -721,30 +722,37 @@ def _restore_directory(saved: Path, live: Path) -> None:
 
 
 def _restart_shell_after_rollback() -> None:
-    launcher = Path.home() / ".local" / "bin" / "veyra-shell"
-    if launcher.is_file():
+    """Restart the shell that owns the current session after an automatic rollback."""
+    wayland_session = (os.environ.get("XDG_SESSION_TYPE", "").casefold() == "wayland"
+                       or bool(os.environ.get("WAYLAND_DISPLAY")))
+    wayland_launcher = Path.home() / ".local" / "bin" / "veyra-wayland-shell"
+    legacy_launcher = Path.home() / ".local" / "bin" / "veyra-shell"
+
+    if wayland_session:
+        if wayland_launcher.is_file():
+            command = [str(wayland_launcher)]
+        else:
+            shell = APP_DIR / "veyra_wayland_shell.py"
+            command = [sys.executable, str(shell)] if shell.is_file() else []
+    elif legacy_launcher.is_file():
         try:
-            subprocess.run([str(launcher), "--quit"], stdin=subprocess.DEVNULL,
+            subprocess.run([str(legacy_launcher), "--quit"], stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            timeout=3, check=False)
         except (OSError, subprocess.TimeoutExpired):
             pass
         time.sleep(0.7)
-        try:
-            subprocess.Popen([str(launcher), "--background"], stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True, close_fds=True)
-        except OSError:
-            pass
+        command = [str(legacy_launcher), "--background"]
     else:
         shell = APP_DIR / "macdock.py"
-        if shell.is_file():
-            try:
-                subprocess.Popen([sys.executable, str(shell)], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 start_new_session=True, close_fds=True)
-            except OSError:
-                pass
+        command = [sys.executable, str(shell)] if shell.is_file() else []
+
+    if command:
+        try:
+            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+        except OSError:
+            pass
 
 
 def rollback_pending_update(*, restart: bool = True) -> dict[str, Any]:

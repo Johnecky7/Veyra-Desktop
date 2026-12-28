@@ -1,3 +1,12 @@
+## 0.12.0 — Wayland Preview
+
+- Added a separate login session based on the standalone `labwc` Wayland compositor. The new Veyra shell is a GTK Layer Shell client and does not import X11/libwnck or call `xprop`.
+- Added a native Wayland top bar and bottom dock with a GIO application launcher, clock, MPRIS controls through `playerctl`, colored Open-Meteo weather, and the GitHub Update Center.
+- Added a Wayland session launcher and isolated labwc configuration under `~/.config/veyra/labwc`; the older XFCE/X11 implementation remains separate as a fallback in the source tree.
+- Added package-manager installation paths for apt, dnf, pacman and zypper. `rpm-ostree`/Bazzite systems are detected and intentionally stopped until a dedicated RPM or image-based installer is available.
+- The Wayland Update Center checks the public Releases channel and installs later stable updates in-app with validation, per-user backup and shell restart. This 0.12.0 migration is a prerelease and requires one manual installation because the older 0.11.0 updater cannot safely convert an X11 login session to Wayland.
+- Preview limitations: not all old X11 features (including the full libwnck task list and its workspace UI) have been ported; broad compatibility with every distribution and display manager has not yet been proven in live testing.
+
 ## 0.11.0 — Optymalizacja, pogoda i multimedia
 
 - Ograniczono częstotliwość odpytywania libwnck, fullscreen, krawędzi docka i kanału skrótów w trybie oszczędnym; zmniejszono rozmiar źródłowych ikon i dodano ograniczony cache pixbufów.

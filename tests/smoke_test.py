@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PY_FILES = [
     'macdock.py', 'panelctl.py', 'shortcutctl.py', 'cursorctl.py', 'pointerfxctl.py',
     'desktopctl.py', 'wallpaperctl.py', 'veyra_files.py', 'veyra_terminal.py',
-    'veyra_forge.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'updatectl.py', 'tests/smoke_test.py'
+    'veyra_forge.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'veyra_wayland_shell.py', 'updatectl.py', 'tests/smoke_test.py'
 ]
 
 def require(text: str, fragment: str, label: str):
@@ -60,16 +60,30 @@ def main():
     require(register_session, 'SESSION_FILES_DIR="$APP_DIR/assets/veyra-desktop"', 'session helpers stored in updater-managed assets')
     require(register_session, 'sudo install -D -m 755 "$SESSION_FILES_DIR/veyra-session-launcher"', 'system session launcher registration')
     require(register_wrapper, 'exec bash "$SOURCE_DIR/assets/veyra-desktop/register-session.sh"', 'root-level installer session wrapper')
+    # The legacy XFCE/X11 login entry remains available for rollback, but the new installer
+    # registers a separate labwc/Wayland session and does not depend on X11 or XFCE.
     for fragment, label in [
-        ('xfce4-session xfwm4 xfdesktop4', 'complete XFCE session runtime packages'),
-        ('/usr/share/xsessions/veyra.desktop', 'system X session registration'),
-        ('/usr/local/bin/veyra-session', 'system session launcher registration'),
-        ('bash "$SOURCE_DIR/register-session.sh"', 'session registration from installer'),
-        ('cp -a "$SOURCE_DIR/assets/." "$APP_DIR/assets/"', 'session entry included in updater-managed assets'),
+        ('SESSION_DIR="/usr/share/wayland-sessions"', 'Wayland display-manager session directory'),
+        ('"$SESSION_DIR/veyra-wayland.desktop"', 'Wayland display-manager session registration'),
+        ('/usr/local/bin/veyra-wayland-session', 'Wayland session launcher registration'),
+        ('labwc', 'independent Wayland compositor'),
+        ('GtkLayerShell', 'native Wayland panel surfaces'),
+        ('gir1.2-gtk-3.0', 'Ubuntu GTK 3 introspection package'),
+        ('gir1.2-gtklayershell-0.1', 'Ubuntu GTK Layer Shell introspection package'),
+        ('libgtk-3-0', 'Ubuntu GTK 3 runtime package'),
+        ('dnf install', 'Fedora package-manager support'),
+        ('pacman -S', 'Arch-family package-manager support'),
+        ('zypper', 'openSUSE package-manager support'),
+        ('GDK_BACKEND=wayland', 'native GTK Wayland backend'),
+        ('veyra_wayland_shell.py', 'Wayland-native shell installation'),
+        ('rpm-ostree', 'explicit handling of atomic immutable systems'),
     ]:
-        require(register_session + install_src, fragment, label)
-    require(uninstall_src, '/usr/share/xsessions/veyra.desktop', 'session uninstaller cleanup')
+        require(install_src, fragment, label)
+    require((ROOT / 'veyra-wayland-session').read_text(encoding='utf-8'), 'unset DISPLAY', 'no inherited X11 display in Veyra session')
+    require(uninstall_src, '/usr/share/xsessions/veyra.desktop', 'legacy X session uninstaller cleanup')
+    require(uninstall_src, '/usr/share/wayland-sessions/veyra-wayland.desktop', 'Wayland session uninstaller cleanup')
     require(uninstall_src, 'getent passwd', 'multi-user session uninstaller safety')
+    require((ROOT / 'updatectl.py').read_text(encoding='utf-8'), 'veyra-wayland-shell', 'Wayland-aware automatic rollback restart')
 
     # Exercise the session environment and registration in a temporary sandbox.
     # CI runs as an unprivileged user; the fake sudo redirects writes into a temp root.
@@ -116,6 +130,52 @@ def main():
             # Re-running from the installed per-user directory must work without self-copy errors.
             rerun = subprocess.run(['bash', str(app_session / 'register-session.sh')], env=env, capture_output=True, text=True, timeout=15)
             assert rerun.returncode == 0, rerun.stderr
+
+    # The native Wayland session must export Wayland variables, clear a stale DISPLAY,
+    # and invoke labwc with Veyra's isolated config directory.
+    if os.geteuid() != 0:
+        with tempfile.TemporaryDirectory(prefix='veyra-wayland-session-test-') as session_tmp:
+            sandbox = Path(session_tmp); home = sandbox / 'home'; home.mkdir()
+            runtime = sandbox / 'runtime'; runtime.mkdir()
+            fakebin = sandbox / 'bin'; fakebin.mkdir()
+            capture = sandbox / 'wayland-session.txt'
+            fake_labwc = fakebin / 'labwc'
+            fake_labwc.write_text(
+                '#!/bin/sh\nprintf "%s\\n" "${XDG_SESSION_TYPE-unset}" "${XDG_CURRENT_DESKTOP-unset}" "${GDK_BACKEND-unset}" "${QT_QPA_PLATFORM-unset}" "${MOZ_ENABLE_WAYLAND-unset}" "${SDL_VIDEODRIVER-unset}" "${DISPLAY-unset}" "$@" > "$VEYRA_TEST_CAPTURE"\n',
+                encoding='utf-8',
+            )
+            fake_labwc.chmod(0o755)
+            (home / '.config/veyra/labwc').mkdir(parents=True)
+            (home / '.config/veyra/labwc/autostart').write_text('#!/bin/sh\n', encoding='utf-8')
+            env = dict(os.environ, HOME=str(home), PATH=f'{fakebin}:/usr/bin:/bin',
+                       XDG_RUNTIME_DIR=str(runtime), XDG_SESSION_TYPE='x11', DISPLAY=':77',
+                       VEYRA_TEST_CAPTURE=str(capture))
+            result = subprocess.run([str(ROOT / 'veyra-wayland-session')], env=env, capture_output=True, text=True, timeout=5)
+            assert result.returncode == 0, result.stderr
+            lines = capture.read_text(encoding='utf-8').splitlines()
+            assert lines[:7] == ['wayland', 'Veyra', 'wayland', 'wayland', '1', 'wayland', 'unset'], lines
+            assert lines[7:] == ['--config-dir', str(home / '.config/veyra/labwc')], lines
+
+    # The Wayland shell is a separate GTK Layer Shell client and does not import X11/libwnck.
+    wayland_src = (ROOT / 'veyra_wayland_shell.py').read_text(encoding='utf-8')
+    for fragment, label in [
+        ('gi.require_version("GtkLayerShell", "0.1")', 'GTK Layer Shell binding'),
+        ('GtkLayerShell.init_for_window(window)', 'native Wayland layer surface'),
+        ('GtkLayerShell.set_keyboard_mode(window, GtkLayerShell.KeyboardMode.ON_DEMAND)', 'on-demand keyboard focus'),
+        ('Gio.AppInfo.get_all()', 'freedesktop application launcher discovery'),
+        ('check_latest(self.repo, APP_VERSION)', 'Wayland Update Center release check'),
+        ('download_release(info, Path(temp_dir))', 'in-app update download'),
+        ('install_release(archive, expected_version=expected', 'transactional in-app update install'),
+        ('start_watchdog=True, confirmation_seconds=20', 'independent update rollback watchdog'),
+        ('def _show_pending_update_confirmation(self)', 'first-launch update confirmation UI'),
+        ('confirm_pending_update()', 'keep successful Wayland update'),
+        ('rollback_pending_update(restart=False)', 'manual Wayland update rollback'),
+        ('GLib.timeout_add_seconds(900, self._periodic_update_check)', 'periodic background update checks'),
+        ('MPRIS', 'media session integration'),
+        ('previous_repo.casefold() == "johnecky7/veyra"', 'migration from the old private update channel'),
+    ]:
+        require(wayland_src, fragment, label)
+    assert 'import Wnck' not in wayland_src and 'xprop' not in wayland_src, 'Wayland shell must not depend on X11/libwnck'
 
     main_src = (ROOT / 'macdock.py').read_text(encoding='utf-8')
     for fragment, label in [
@@ -217,7 +277,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.11.0'
+    assert updater.APP_VERSION == '0.12.0'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -232,6 +292,7 @@ def main():
     assert widgets.compact_track_label(current, 12).endswith('…')
     assert 'VERSION' in updater.MANAGED_FILES
     assert 'veyra_widgets.py' in updater.MANAGED_FILES
+    assert 'veyra_wayland_shell.py' in updater.MANAGED_FILES
     assert 'veyra-session' not in updater.MANAGED_FILES, 'legacy 0.9.x updater transfers session helpers through assets/'
     assert callable(updater.check_release_catalog)
     require((ROOT / 'updatectl.py').read_text(encoding='utf-8'), 'GitHub odrzucił token logowania', 'actionable private GitHub authentication error')
@@ -470,15 +531,17 @@ def main():
         assert parsed.getroot().tag.endswith('svg')
 
     install = (ROOT / 'install.sh').read_text(encoding='utf-8')
-    for fragment in ('veyra_wallpaper.py', 'veyra_images.py', 'wallpaperctl.py', 'updatectl.py', 'veyra-update-check', 'ffmpeg', 'veyra-wallpaper.desktop', 'veyra-images.desktop', 'desktopctl.py" enable', 'playerctl', 'veyra_widgets.py'):
+    for fragment in ('veyra_wallpaper.py', 'veyra_images.py', 'wallpaperctl.py', 'updatectl.py', 'playerctl', 'veyra_widgets.py', 'veyra_wayland_shell.py', 'labwc', 'alacritty', 'wayland-sessions'):
         require(install, fragment, f'installer {fragment}')
     uninstall = (ROOT / 'uninstall.sh').read_text(encoding='utf-8')
-    for fragment in ('wallpaperctl.py', 'veyra-wallpaper', 'veyra-images'):
+    for fragment in ('wallpaperctl.py', 'veyra-wallpaper', 'veyra-images', 'veyra-wayland-shell', 'veyra-wayland-session'):
         require(uninstall, fragment, f'uninstaller {fragment}')
     workflow = (ROOT / '.github/workflows/validate.yml').read_text(encoding='utf-8')
-    for fragment in ('wallpaperctl.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'register-session.sh', 'veyra-session'):
+    for fragment in ('wallpaperctl.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'veyra_wayland_shell.py', 'veyra-wayland-session', 'desktop-file-validate'):
         require(workflow, fragment, f'CI {fragment}')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.11.0'
+    release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
+    require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.0'
     for key in ('sun', 'partly', 'cloud', 'fog', 'drizzle', 'rain', 'snow', 'thunder', 'night'):
         assert (ROOT / 'assets/weather' / f'{key}.svg').is_file(), f'Missing weather icon {key}'
 

@@ -20,6 +20,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install desktop entry validator
+        run: sudo apt-get update && sudo apt-get install -y desktop-file-utils
+
       - name: Validate release version
         shell: bash
         run: |
@@ -33,8 +36,8 @@ jobs:
 
       - name: Run project validation
         run: |
-          python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py updatectl.py tests/smoke_test.py
-          bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh
+          python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py veyra_wayland_shell.py updatectl.py tests/smoke_test.py
+          bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher veyra-wayland-session publish-release.sh assets/veyra-wayland/autostart
           test -x veyra-session
           test -x veyra-session-launcher
           test -x register-session.sh
@@ -45,6 +48,12 @@ jobs:
           test -f assets/veyra-desktop/veyra-session.desktop
           bash -n assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
           python tests/smoke_test.py
+          test -x veyra-wayland-session
+          desktop-file-validate veyra-wayland.desktop
+          python -c "import xml.etree.ElementTree as ET; ET.parse('assets/veyra-wayland/rc.xml'); ET.parse('assets/veyra-wayland/menu.xml')"
+          python -m py_compile veyra_wayland_shell.py
+          test -f assets/veyra-wayland/autostart
+          test -f assets/veyra-wayland/rc.xml
           test -f assets/veyra_widgets.py
           test -f assets/weather/sun.svg
           test -f assets/weather/rain.svg
@@ -68,3 +77,4 @@ jobs:
           name: Veyra Desktop ${{ github.ref_name }}
           body_path: release-notes.md
           files: veyra-shell-*.zip
+          prerelease: ${{ github.ref_name == 'v0.12.0' }}

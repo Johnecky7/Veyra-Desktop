@@ -11,7 +11,7 @@ fail() { printf '\nVeyra Release Publisher: %s\n' "$1" >&2; exit 1; }
 info() { printf '\n==> %s\n' "$1"; }
 
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Nieprawidłowy numer VERSION: $VERSION"
-[[ -f "$SOURCE_DIR/install.sh" && -f "$SOURCE_DIR/macdock.py" && -f "$SOURCE_DIR/updatectl.py" && -f "$SOURCE_DIR/veyra-session.desktop" && -x "$SOURCE_DIR/assets/veyra-desktop/register-session.sh" ]] || fail "Uruchom skrypt z pełnego pakietu Veyra Desktop."
+[[ -f "$SOURCE_DIR/install.sh" && -f "$SOURCE_DIR/macdock.py" && -f "$SOURCE_DIR/updatectl.py" && -f "$SOURCE_DIR/veyra_wayland_shell.py" && -f "$SOURCE_DIR/veyra-wayland.desktop" && -x "$SOURCE_DIR/veyra-wayland-session" ]] || fail "Uruchom skrypt z pełnego pakietu Veyra Desktop Wayland."
 
 for command_name in gh git python3; do
   command -v "$command_name" >/dev/null 2>&1 || fail "Brakuje programu $command_name."
@@ -23,8 +23,10 @@ gh repo view "$REPO" >/dev/null 2>&1 || fail "Konto GitHub nie ma dostępu do $R
 info "Sprawdzam pełne źródła Veyra Desktop $VERSION"
 (
   cd "$SOURCE_DIR"
-  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py tests/smoke_test.py
-  bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
+  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py veyra_wayland_shell.py tests/smoke_test.py
+  bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher veyra-wayland-session publish-release.sh assets/veyra-wayland/autostart assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
+  python3 -c "import xml.etree.ElementTree as ET; ET.parse('assets/veyra-wayland/rc.xml'); ET.parse('assets/veyra-wayland/menu.xml')"
+  if command -v desktop-file-validate >/dev/null 2>&1; then desktop-file-validate veyra-wayland.desktop; fi
   python3 tests/smoke_test.py
   test -f assets/veyra_widgets.py
   test -f assets/weather/snow.svg
@@ -70,8 +72,10 @@ PY
 info "Waliduję dokładnie drzewo, które zostanie opublikowane"
 (
   cd "$CLONE_DIR"
-  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py tests/smoke_test.py
-  bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
+  python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py veyra_wayland_shell.py tests/smoke_test.py
+  bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher veyra-wayland-session publish-release.sh assets/veyra-wayland/autostart assets/veyra-desktop/register-session.sh assets/veyra-desktop/veyra-session assets/veyra-desktop/veyra-session-launcher
+  python3 -c "import xml.etree.ElementTree as ET; ET.parse('assets/veyra-wayland/rc.xml'); ET.parse('assets/veyra-wayland/menu.xml')"
+  if command -v desktop-file-validate >/dev/null 2>&1; then desktop-file-validate veyra-wayland.desktop; fi
   python3 tests/smoke_test.py
   test -f assets/veyra_widgets.py
   test -f assets/weather/snow.svg

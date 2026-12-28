@@ -7,11 +7,13 @@ rm -f "$HOME/.local/share/applications/veyra-shell.desktop" "$HOME/.local/share/
 rm -f "$HOME/.local/share/applications/veyra-files.desktop" "$HOME/.local/share/applications/veyra-terminal.desktop" "$HOME/.local/share/applications/veyra-forge.desktop" "$HOME/.local/share/applications/veyra-wallpaper.desktop" "$HOME/.local/share/applications/veyra-images.desktop"
 if [[ -x "$APP_DIR/pointerfxctl.py" ]]; then /usr/bin/python3 "$APP_DIR/pointerfxctl.py" off >/dev/null 2>&1 || true; fi
 pkill -TERM -f '[m]acdock.py' 2>/dev/null || true
+pkill -TERM -f '[v]eyra_wayland_shell.py' 2>/dev/null || true
 for _ in {1..15}; do
-  pgrep -f '[m]acdock.py' >/dev/null 2>&1 || break
+  pgrep -f '[m]acdock.py' >/dev/null 2>&1 || pgrep -f '[v]eyra_wayland_shell.py' >/dev/null 2>&1 || break
   sleep 0.1
 done
 if pgrep -f '[m]acdock.py' >/dev/null 2>&1; then pkill -KILL -f '[m]acdock.py' 2>/dev/null || true; fi
+if pgrep -f '[v]eyra_wayland_shell.py' >/dev/null 2>&1; then pkill -KILL -f '[v]eyra_wayland_shell.py' 2>/dev/null || true; fi
 if [[ -x "$APP_DIR/shortcutctl.py" ]]; then /usr/bin/python3 "$APP_DIR/shortcutctl.py" restore || true; fi
 if [[ -x "$APP_DIR/cursorctl.py" ]]; then /usr/bin/python3 "$APP_DIR/cursorctl.py" restore || true; fi
 if [[ -x "$APP_DIR/panelctl.py" ]]; then /usr/bin/python3 "$APP_DIR/panelctl.py" restore || true; fi
@@ -38,7 +40,7 @@ pkill -f '[v]eyra_terminal.py' 2>/dev/null || true
 pkill -f '[v]eyra_forge.py' 2>/dev/null || true
 pkill -f '[v]eyra_wallpaper.py' 2>/dev/null || true
 pkill -f '[v]eyra_images.py' 2>/dev/null || true
-rm -f "$BIN_DIR/veyra-shell" "$BIN_DIR/macdock-glass" "$BIN_DIR/veyra-files" "$BIN_DIR/veyra-terminal" "$BIN_DIR/veyra-forge" "$BIN_DIR/veyra-shell-disable-pointer-fx" "$BIN_DIR/veyra-shell-desktop-icons" "$BIN_DIR/veyra-shell-recover-input" "$BIN_DIR/veyra-wallpaper" "$BIN_DIR/veyra-images" "$BIN_DIR/veyra-wallpaperctl" "$BIN_DIR/veyra-update-check"
+rm -f "$BIN_DIR/veyra-shell" "$BIN_DIR/veyra-wayland-shell" "$BIN_DIR/macdock-glass" "$BIN_DIR/veyra-files" "$BIN_DIR/veyra-terminal" "$BIN_DIR/veyra-forge" "$BIN_DIR/veyra-shell-disable-pointer-fx" "$BIN_DIR/veyra-shell-desktop-icons" "$BIN_DIR/veyra-shell-recover-input" "$BIN_DIR/veyra-wallpaper" "$BIN_DIR/veyra-images" "$BIN_DIR/veyra-wallpaperctl" "$BIN_DIR/veyra-update-check"
 rm -f "$BIN_DIR/veyra-shell-restore-panels" "$BIN_DIR/veyra-shell-restore-shortcuts"
 rm -f "$BIN_DIR/macdock-glass-restore-panels" "$BIN_DIR/macdock-glass-restore-shortcuts"
 rm -rf "$APP_DIR"
@@ -59,15 +61,16 @@ OTHER_VEYRA_USERS=0
 if command -v getent >/dev/null 2>&1; then
   while IFS=: read -r _ _ _ _ _ OTHER_HOME _; do
     [[ -n "$OTHER_HOME" && "$OTHER_HOME" != "$HOME" ]] || continue
-    if [[ -x "$OTHER_HOME/.local/share/macdock-glass/assets/veyra-desktop/veyra-session" ]]; then
+    if [[ -x "$OTHER_HOME/.local/share/macdock-glass/assets/veyra-desktop/veyra-session" || -f "$OTHER_HOME/.local/share/macdock-glass/veyra_wayland_shell.py" ]]; then
       OTHER_VEYRA_USERS=1
       break
     fi
   done < <(getent passwd)
 fi
 if [[ "$OTHER_VEYRA_USERS" -eq 0 ]] && command -v sudo >/dev/null 2>&1; then
-  sudo rm -f /usr/share/xsessions/veyra.desktop /usr/local/bin/veyra-session || \
-    echo "Nie udało się usunąć globalnego wpisu sesji. Usuń go ręcznie po zalogowaniu: /usr/share/xsessions/veyra.desktop i /usr/local/bin/veyra-session." >&2
+  sudo rm -f /usr/share/xsessions/veyra.desktop /usr/local/bin/veyra-session \
+    /usr/share/wayland-sessions/veyra-wayland.desktop /usr/local/bin/veyra-wayland-session || \
+    echo "Nie udało się usunąć wszystkich globalnych wpisów sesji Veyra. Sprawdź /usr/share/{x,wayland}-sessions oraz /usr/local/bin." >&2
 else
   echo "Zachowano systemową sesję Veyra Desktop, ponieważ korzysta z niej inne konto użytkownika."
 fi

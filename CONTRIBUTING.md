@@ -10,8 +10,9 @@ Thanks for helping improve Veyra Shell!
 
 ## Development
 
-- Python 3, GTK 3, PyGObject, Cairo, GdkPixbuf, VTE and libwnck are used by the desktop shell and companion applications.
-- Keep X11-specific behavior isolated and document it.
+- The Wayland preview uses Python 3, GTK 3, PyGObject, Cairo and GTK Layer Shell; the legacy X11 shell also uses libwnck.
+- Keep Wayland, X11 compatibility and display-manager integration isolated and document them.
+- Test the Wayland shell under labwc; GTK Layer Shell requires a compositor implementing `zwlr_layer_shell_v1`.
 - Do not use fullscreen transparent input windows for decoration; XFCE desktop clicks, selection, context menus and drag & drop must remain available.
 - Avoid blocking subprocess calls in UI callbacks. Use short timeouts for queries and detached launches for GUI programs.
 - Keep animations lightweight, cancellable and disabled by reduced-motion preference.

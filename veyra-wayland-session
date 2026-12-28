@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  echo "Nie uruchamiaj sesji Veyra jako root." >&2
+  exit 2
+fi
+if [[ -z "${XDG_RUNTIME_DIR:-}" || ! -d "$XDG_RUNTIME_DIR" ]]; then
+  echo "Brak XDG_RUNTIME_DIR. Uruchom Veyra z ekranu logowania systemu." >&2
+  exit 2
+fi
+if ! command -v labwc >/dev/null 2>&1; then
+  echo "Brakuje kompozytora labwc. Uruchom instalator Veyra ponownie." >&2
+  exit 127
+fi
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Veyra
+export XDG_SESSION_DESKTOP=veyra-wayland
+export DESKTOP_SESSION=veyra-wayland
+export GDK_BACKEND=wayland
+export QT_QPA_PLATFORM=wayland
+export MOZ_ENABLE_WAYLAND=1
+export SDL_VIDEODRIVER=wayland
+unset DISPLAY
+
+CONFIG_DIR="$HOME/.config/veyra/labwc"
+[[ -f "$CONFIG_DIR/autostart" ]] || {
+  echo "Brakuje konfiguracji Veyra Wayland: $CONFIG_DIR/autostart" >&2
+  exit 2
+}
+exec labwc --config-dir "$CONFIG_DIR"

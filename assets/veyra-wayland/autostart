@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -u
+APP_DIR="$HOME/.local/share/macdock-glass"
+BIN_DIR="$HOME/.local/bin"
+CACHE_DIR="$HOME/.cache"
+mkdir -p "$CACHE_DIR"
+
+# Start the user graphical-session target when systemd is available.
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null || true
+  systemctl --user start graphical-session.target 2>/dev/null || true
+fi
+
+WALLPAPER="$APP_DIR/assets/wallpapers/veyra-aurora-light.jpg"
+if command -v swaybg >/dev/null 2>&1 && [[ -f "$WALLPAPER" ]]; then
+  swaybg -i "$WALLPAPER" -m fill >/dev/null 2>&1 &
+fi
+if command -v mako >/dev/null 2>&1; then
+  mako >/dev/null 2>&1 &
+fi
+if [[ -x "$BIN_DIR/veyra-wayland-shell" ]]; then
+  "$BIN_DIR/veyra-wayland-shell" >>"$CACHE_DIR/veyra-wayland-shell.log" 2>&1 &
+fi

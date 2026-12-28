@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Veyra Desktop (Wayland)
+Comment=Niezależna sesja Veyra oparta na Wayland i labwc
+Exec=/usr/local/bin/veyra-wayland-session
+TryExec=/usr/local/bin/veyra-wayland-session
+Icon=preferences-desktop-display
