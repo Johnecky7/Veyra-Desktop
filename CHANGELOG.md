@@ -1,3 +1,11 @@
+## 0.12.10 — Clean Fedora-inspired cursor refresh
+
+- Reworked both Veyra cursor themes with a consistent Adwaita/Fedora-inspired silhouette: crisp high-contrast arrows, a readable link hand, text caret, busy/progress states, crosshair, move, resize and zoom cursors.
+- Removed the paw cursor and mapped common Xcursor aliases to the correct pointer shapes. The artwork is static and contains no pointer trail or trailing decoration.
+- Added a cursor-theme revision marker. On the first launch after this update, Veyra rebuilds the selected outdated per-user theme from the bundled SVGs. The other variant is rebuilt when selected; the user's other settings are preserved.
+- Cursor theme replacement is staged before the existing theme is moved, so a failed rebuild does not discard the previously working cursor set.
+- Added a one-time migration that explicitly disables legacy pointer-trail settings and regression coverage for artwork, theme rebuilds and cursor aliases.
+
 ## 0.12.9 — Slightly lower dock content
 
 - Lowered the entire classic dock content row by reducing its inner bottom inset from 12 px to 4 px. This moves the workspace switcher, app icons, music controls and clock down together so the workspace controls sit closer to the bottom edge.

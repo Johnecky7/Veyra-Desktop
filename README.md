@@ -1,55 +1,58 @@
-## 0.12.9
+# Veyra Desktop 0.12.10 — Cursor refresh (Xorg maintenance update)
 
-The classic Xorg dock content is lowered slightly within the same bottom-anchored dock window. The workspace switcher sits closer to the screen edge; width, window height and styling are unchanged.
+Veyra Desktop 0.12.10 refreshes the built-in **Veyra Obsidian** and **Veyra Pearl** Xcursor themes with a clean, high-contrast visual style inspired by Fedora's Adwaita desktop cursors. The pointer set includes matching arrow, link hand, text, wait/progress, help, crosshair, move, resize and zoom states. The cursors are static: no pointer trail, cursor tail or fullscreen pointer overlay is added.
 
-# Veyra Desktop 0.12.9 — Xorg maintenance release
-
-## 0.12.7 dock adjustment
-
-The full compact dock is raised further as one unit. At the default scale, the dock surface is about 55 px tall; its bottom edge remains anchored flush to the screen edge, so the extra height grows upward. The content row is also raised inside the dock. Width, spacing, classic one-row music controls and styling are unchanged.
-
-Veyra Desktop 0.12.9 refines the established Xorg/X11 shell. It keeps the existing XFCE session services and does not change the login session. This release restores the compact Xorg dock design, keeps weather in the top bar, and makes Veyra Terminal transparent while retaining the subtle icon lift and crash diagnostics.
-
-## What's changed in 0.12.9
-
-- Lowered all dock contents by 8 px inside the existing bottom-anchored dock window. Workspace controls, icons, music and clock move together; the dock itself remains flush with the monitor edge. No width, height, icon-size or style changes.
+On the first shell start after updating, Veyra detects an older cursor-theme revision, rebuilds the selected per-user theme from the bundled SVG artwork and applies the theme selected in Preferences. The other cursor variant is built when selected. The rest of the user's settings are preserved. If `rsvg-convert` or `xcursorgen` is unavailable, Veyra keeps the existing cursor rather than installing an incomplete theme.
 
 ## Existing Xorg users — update through Veyra Update Center
 
-For an existing Xorg installation, open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.9. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
+Open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.10. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and assets, and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
 
 Do **not** run `install.sh` from this archive for this Xorg maintenance update. The included root installer belongs to the experimental 0.12.0 Wayland preview and registers a separate labwc session.
 
-## What's fixed in 0.12.7
+## What's changed in 0.12.10
 
-- **Dock:** keeps the familiar compact 0.12.3 design, including the original one-row music control, original item spacing, a 62 px scale baseline (about 55 px at the default scale) and a 680 px maximum width. The oversized two-line player and expanded 60–70 px dock from 0.12.4 are removed.
-- **Weather:** remains inside the top bar and is enabled by default. Existing floating-card settings are migrated to inline mode once.
-- **Dock hover:** keeps the single gentle upward icon lift from 0.12.4; it settles and remains raised while the pointer stays over the icon, then resets on pointer leave.
-- **Vertical alignment:** compared with 0.12.6, the dock grows about 9 px upward at the default scale while remaining flush with the bottom screen edge; the complete content row is lifted within it. Width and icon spacing are unchanged.
-- **Veyra Terminal:** the terminal canvas is transparent and uses the compositor's RGBA visual. The compact title/control strip remains lightly translucent; there is no opaque background behind terminal text.
-- **Crash diagnostics:** Veyra writes Python thread stack traces on native fatal signals to `~/.cache/veyra-shell/fatal-crash.log`. This helps identify intermittent GTK/PyGObject/native-library crashes; it is diagnostic and does not claim to prevent a C-library segmentation fault.
+- Reworked both cursor themes with a consistent Adwaita/Fedora-inspired silhouette: crisp high-contrast arrows, a readable link hand, text caret, wait/progress states, help, crosshair, move, resize and zoom cursors.
+- Removed the paw cursor and mapped common Xcursor aliases to their matching pointer shapes.
+- Added automatic cursor-theme revision detection and a one-time migration that explicitly disables legacy pointer-trail settings.
+- Cursor artwork is rebuilt in a staging directory and only replaces the previous theme after a successful build.
 
-## Previous fixes in 0.12.3
+## Previous maintenance notes
+
+### 0.12.9 — Slightly lower dock content
+
+The complete classic dock content row was lowered by 8 px inside the existing bottom-anchored dock window. Workspace controls, app icons, music and clock moved together; the dock remained flush with the screen edge. Width, window height, icon sizes, spacing, music layout and styling were unchanged.
+
+### 0.12.8 — Wider classic dock
+
+The existing Xorg dock was widened from a 680 px cap to 760 px. Its height, bottom anchoring, vertical spacing, icon sizes, visual style and music layout were kept unchanged. A one-time settings migration preserved existing preferences.
+
+### 0.12.7 — Dock and stability maintenance
+
+- **Dock:** retained the compact one-row music control, original item spacing and a 62 px scale baseline (about 55 px at the default scale).
+- **Weather:** kept inline in the top bar and enabled by default; previous floating-card settings are migrated once.
+- **Dock hover:** kept a single gentle upward icon lift that settles while hovered and resets on pointer leave.
+- **Terminal:** made the VTE text area and window surface transparent using an RGBA visual.
+- **Crash diagnostics:** writes Python thread stack traces on native fatal signals to `~/.cache/veyra-shell/fatal-crash.log`. This helps diagnose intermittent GTK/PyGObject/native-library crashes; it does not prevent a C-library segmentation fault.
+- **Settings writes:** Veyra Forge and Veyra Wallpaper use unique temporary files, flush/fsync and atomic replacement when saving the shared settings document.
+- **Lifecycle:** retained the fullscreen guard for Live Scene, asynchronous cursor application, launch animation and shutdown timer cleanup.
+
+### Earlier Xorg improvements
 
 - Reduced periodic UI work during games, consolidated window-list scans and paused media metadata polling while a fullscreen application is active.
 - Fixed dock and task-card native drag lifecycle, menu activation, IP parsing and weather provider fallback.
 - Added MPRIS playback controls, seek bar, times, previous/play/pause/next, volume, shuffle and repeat.
 - Added light/dark theme detection and improved desktop rubberband selection.
 
-## Additional maintenance in 0.12.7
-
-- Veyra Forge and Veyra Wallpaper use unique temporary files and atomic replacement when saving the shared settings document; this avoids collisions on the former fixed `.json.tmp` file.
-- The fullscreen guard for Live Scene, asynchronous cursor application, launch animation and shutdown timer cleanup remain in place and are covered by regression checks.
-- A stale assertion in the 0.12.6 smoke test still expected the old dock dimensions even though the shipped source had already changed. The 0.12.7 test now checks the actual geometry and the edge-anchored position.
-
 ## Requirements and supported session
 
 - Ubuntu/Debian-family desktop with Xorg/X11 and XFCE services; the original Veyra Xorg shell uses GTK 3, PyGObject, Cairo, libwnck and XFCE utilities.
 - `playerctl` is needed for music metadata and playback controls.
+- Cursor artwork compilation uses `rsvg-convert` and `xcursorgen`; missing optional tools do not block the rest of the shell.
 - Network access is needed for weather, IP geolocation/public-IP lookup and GitHub update checks.
 - `XDG_SESSION_TYPE` must be `x11`. The regular XFCE session remains available as a fallback.
 
-Veyra 0.12.7 is the Xorg maintenance channel. The labwc/GTK Layer Shell code from 0.12.0 is an experimental preview with incomplete feature parity and is not the recommended session for this release. Bazzite, Fedora atomic desktops and distributions beyond the tested Ubuntu/Debian Xorg path are not certified by this maintenance build.
+The labwc/GTK Layer Shell code from 0.12.0 is an experimental preview with incomplete feature parity and is not the recommended session for this maintenance release. Bazzite, Fedora atomic desktops and distributions beyond the tested Ubuntu/Debian Xorg path are not certified by this maintenance build. Fedora is a visual reference for the cursor artwork, not a claim of Fedora platform certification.
 
 ## Publishing a release (maintainers)
 

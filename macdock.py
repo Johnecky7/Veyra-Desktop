@@ -3945,6 +3945,10 @@ class MacDockApp:
             if self.settings.get("cursor_theme", "system") == "system":
                 self.settings["cursor_theme"] = "Veyra-Obsidian"
             self.settings["cursor_v091_migrated"] = True
+        # 0.12.10: use the native static Xcursor artwork only; never restore a pointer trail.
+        if not self.settings.get("cursor_trail_v01210_disabled"):
+            self.settings["pointer_trail"] = False
+            self.settings["cursor_trail_v01210_disabled"] = True
         # 0.8 migration: enable the requested desktop HUD once, then respect later user choices.
         if not self.settings.get("performance_v080_migrated"):
             self.settings["weather_enabled"] = True
@@ -4365,7 +4369,7 @@ class MacDockApp:
             try:
                 result = subprocess.run(
                     [sys.executable, str(cursorctl), "apply", theme, size],
-                    capture_output=True, text=True, timeout=6, check=False,
+                    capture_output=True, text=True, timeout=30, check=False,
                 )
                 result_code = result.returncode
                 error_text = (result.stderr or result.stdout or "").strip()[:300]
