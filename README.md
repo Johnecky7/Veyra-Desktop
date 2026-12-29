@@ -1,19 +1,23 @@
-# Veyra Desktop 0.12.5 — Xorg maintenance release
+# Veyra Desktop 0.12.6 — Xorg maintenance release
 
-Veyra Desktop 0.12.5 refines the established Xorg/X11 shell. It keeps the existing XFCE session services and does not change the login session. This release restores the compact Xorg dock design, keeps weather in the top bar, and makes Veyra Terminal transparent while retaining the subtle icon lift and crash diagnostics.
+## 0.12.6 dock adjustment
+
+The full compact dock is raised subtly by 4 px while its bottom edge remains anchored to the screen edge. The dock does not float away from the screen; the added height grows upward. Width, spacing, classic music controls and styling are unchanged.
+
+Veyra Desktop 0.12.6 refines the established Xorg/X11 shell. It keeps the existing XFCE session services and does not change the login session. This release restores the compact Xorg dock design, keeps weather in the top bar, and makes Veyra Terminal transparent while retaining the subtle icon lift and crash diagnostics.
 
 ## Existing Xorg users — update through Veyra Update Center
 
-For an existing Xorg installation, open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.5. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
+For an existing Xorg installation, open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.6. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
 
 Do **not** run `install.sh` from this archive for this Xorg maintenance update. The included root installer belongs to the experimental 0.12.0 Wayland preview and registers a separate labwc session.
 
-## What's fixed in 0.12.5
+## What's fixed in 0.12.6
 
-- **Dock:** restored the familiar compact 0.12.3 design, including the original one-row music control, original item spacing, a 39 px baseline dock height and a 680 px maximum width. The oversized two-line player and expanded 60–70 px dock from 0.12.4 are removed.
+- **Dock:** restored the familiar compact 0.12.3 design, including the original one-row music control, original item spacing, a 43 px baseline dock height and a 680 px maximum width. The oversized two-line player and expanded 60–70 px dock from 0.12.4 are removed.
 - **Weather:** remains inside the top bar and is enabled by default. Existing floating-card settings are migrated to inline mode once.
 - **Dock hover:** keeps the single gentle upward icon lift from 0.12.4; it settles and remains raised while the pointer stays over the icon, then resets on pointer leave.
-- **Vertical alignment:** a small 2 px content inset lifts the classic dock row slightly without making the dock taller or changing its familiar proportions.
+- **Vertical alignment:** the dock grows 4 px upward from its top edge while remaining flush with the bottom screen edge; its content row is consequently raised slightly without changing width, icon spacing, or its familiar proportions.
 - **Veyra Terminal:** the terminal canvas is transparent and uses the compositor's RGBA visual. The compact title/control strip remains lightly translucent; there is no opaque background behind terminal text.
 - **Crash diagnostics:** Veyra writes Python thread stack traces on native fatal signals to `~/.cache/veyra-shell/fatal-crash.log`. This helps identify intermittent GTK/PyGObject/native-library crashes; it is diagnostic and does not claim to prevent a C-library segmentation fault.
 
@@ -31,7 +35,7 @@ Do **not** run `install.sh` from this archive for this Xorg maintenance update. 
 - Network access is needed for weather, IP geolocation/public-IP lookup and GitHub update checks.
 - `XDG_SESSION_TYPE` must be `x11`. The regular XFCE session remains available as a fallback.
 
-Veyra 0.12.5 is the Xorg maintenance channel. The labwc/GTK Layer Shell code from 0.12.0 is an experimental preview with incomplete feature parity and is not the recommended session for this release. Bazzite, Fedora atomic desktops and distributions beyond the tested Ubuntu/Debian Xorg path are not certified by this maintenance build.
+Veyra 0.12.6 is the Xorg maintenance channel. The labwc/GTK Layer Shell code from 0.12.0 is an experimental preview with incomplete feature parity and is not the recommended session for this release. Bazzite, Fedora atomic desktops and distributions beyond the tested Ubuntu/Debian Xorg path are not certified by this maintenance build.
 
 ## Publishing a release (maintainers)
 

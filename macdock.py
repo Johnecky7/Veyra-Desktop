@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.12.5 — restore classic Xorg dock and transparent terminal."""
+"""Veyra Desktop 0.12.6 — subtle dock lift for classic Xorg."""
 from __future__ import annotations
 
 import json
@@ -4056,9 +4056,10 @@ class MacDockApp:
         return max(30, min(42, round(38 * self.topbar_scale_factor())))
 
     def dock_height(self) -> int:
-        # Preserve the compact original dock; the 2 px row margin subtly lifts
-        # its contents without enlarging the bar or changing its proportions.
-        return max(33, min(42, round(39 * self.dock_scale_factor())))
+        # Lift the complete dock subtly without detaching it from the screen edge:
+        # _measure_and_position() anchors the window's bottom edge to the monitor,
+        # so the extra 4 px grow upward and the content row shifts up with it.
+        return max(33, min(46, round(43 * self.dock_scale_factor())))
 
     def _sync_rainbow_animation(self):
         enabled = self.settings.get("panel_style") == "rainbow" and bool(self.settings.get("rainbow_animate")) and not self.settings.get("reduced_motion")

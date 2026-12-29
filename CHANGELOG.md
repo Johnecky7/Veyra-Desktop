@@ -1,3 +1,8 @@
+## 0.12.6 — Subtle dock lift, edge-anchored
+
+- Raised the complete compact dock subtly by increasing its height baseline by 4 px. The dock window remains bottom-anchored to the monitor, so it grows upward without creating a gap beneath it or changing its width, icon spacing, music control layout, or theme.
+- Added regression assertions for the new height and the unchanged bottom-edge positioning/auto-hide geometry.
+
 ## 0.12.5 — Classic dock restoration and transparent Veyra Terminal
 
 - Restored the familiar compact 0.12.3 dock proportions: original one-row MPRIS controller, original item spacing, 39 px baseline dock height and 680 px maximum width. The oversized two-line music capsule and 60–70 px dock are removed.

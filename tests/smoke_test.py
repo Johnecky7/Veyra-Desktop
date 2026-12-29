@@ -260,7 +260,7 @@ def main():
     require(main_src, 'self.music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))', 'classic compact music controller size')
     require(main_src, 'def enable_fatal_crash_log()', 'native crash diagnostics')
     require(main_src, 'faulthandler.enable(file=_FATAL_LOG_STREAM, all_threads=True)', 'faulthandler captures thread stacks')
-    require(main_src, 'return max(33, min(42, round(39 * self.dock_scale_factor())))', 'classic compact dock geometry')
+    require(main_src, 'return max(33, min(46, round(43 * self.dock_scale_factor())))', 'slightly raised dock geometry')
     require(main_src, 'def _tick_music(self):', 'MPRIS metadata poll')
     require(main_src, 'def _update_music_progress(self):', 'MPRIS progress timer')
     require(main_src, 'def _music_seek_commit(self, _scale, _event):', 'MPRIS seek commit')
@@ -324,7 +324,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.5'
+    assert updater.APP_VERSION == '0.12.6'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -614,16 +614,18 @@ def main():
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.5'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.6'
 
     # 0.12.5 restores the compact Xorg dock instead of keeping the oversized
     # 0.12.4 media capsule, while preserving inline weather and the subtle lift.
     shell_source = (ROOT / 'macdock.py').read_text(encoding='utf-8')
     assert '"dock_width_ratio": 0.60' in shell_source
     assert 'max_width = min(680' in shell_source
-    assert 'return max(33, min(42, round(39 * self.dock_scale_factor())))' in shell_source
+    assert 'return max(33, min(46, round(43 * self.dock_scale_factor())))' in shell_source
     assert 'music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))' in shell_source
     assert 'dock_layout_v0125_restored' in shell_source
+    require(shell_source, 'self.visible_y = self.app.monitor.y + self.app.monitor.height - height', 'dock bottom edge remains flush with monitor')
+    require(shell_source, 'self.hidden_y = self.app.monitor.y + self.app.monitor.height - 2', 'dock auto-hide edge remains unchanged')
     assert 'weather_inline_v0124_migrated' in shell_source
     assert 'music_artist_label' not in shell_source
     terminal_source = (ROOT / 'veyra_terminal.py').read_text(encoding='utf-8')
