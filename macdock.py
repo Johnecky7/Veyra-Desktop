@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.11.0 — optimized X11 desktop session built on XFCE services."""
+"""Veyra Desktop 0.12.3 — Xorg maintenance, responsive dock and desktop shell."""
 from __future__ import annotations
 
 import json
@@ -30,6 +30,10 @@ _WIDGET_HELPERS_SPEC.loader.exec_module(_WIDGET_HELPERS)
 weather_condition = _WIDGET_HELPERS.weather_condition
 parse_playerctl_output = _WIDGET_HELPERS.parse_playerctl_output
 compact_track_label = _WIDGET_HELPERS.compact_track_label
+parse_geolocation_payload = _WIDGET_HELPERS.parse_geolocation_payload
+format_media_time = _WIDGET_HELPERS.format_media_time
+parse_ip_command_output = _WIDGET_HELPERS.parse_ip_command_output
+valid_ip_address = _WIDGET_HELPERS.valid_ip_address
 
 import gi
 
@@ -395,7 +399,7 @@ button.utility-button { min-width: 24px; min-height: 24px; border-radius: 8px; }
 button.workspace-card { min-width: 22px; min-height: 23px; border-radius: 8px; }
 #dock-clock { font-size: 8px; }
 #gpu-label { font-size: 8px; }
-rubberband, .rubberband { background-color: rgba(105,166,255,.22); border: 1px solid rgba(115,177,255,.92); border-radius: 9px; }
+rubberband, .rubberband { background-color: rgba(105,166,255,.22); border: 1px solid rgba(115,177,255,.92); border-radius: 3px; }
 """
 LIGHT_CSS += CLEAN_CSS
 DARK_CSS += CLEAN_CSS
@@ -404,9 +408,17 @@ MEDIA_WIDGET_CSS = r"""
 /* Compact dock spacing and purpose-built weather/music/launch surfaces. */
 #dock-shell { padding-left: 4px; padding-right: 4px; }
 button.dock-item { min-width: 28px; min-height: 27px; padding: 0; margin: 0; border-radius: 8px; }
-button.music-widget { background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.24); border-radius: 9px; color: inherit; padding: 2px 6px; min-height: 25px; }
-button.music-widget:hover { background: rgba(255,255,255,.28); }
+#music-widget-shell { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.20); border-radius: 10px; color: inherit; padding: 2px 5px; }
+#music-widget-shell:hover { background: rgba(255,255,255,.20); }
 .music-widget-label { font-size: 9px; font-weight: bold; }
+.music-widget-time { font-size: 8px; opacity: .78; }
+.music-control { min-width: 20px; min-height: 20px; padding: 0; border-radius: 6px; background: transparent; border: 0; }
+.music-control:hover { background: rgba(255,255,255,.18); }
+.music-progress trough { min-height: 3px; border-radius: 4px; background: rgba(120,130,145,.28); }
+.music-progress highlight { min-height: 3px; border-radius: 4px; background: #e95420; }
+.music-progress slider { min-width: 8px; min-height: 8px; margin: -3px; border-radius: 8px; }
+button.task-menu { min-width: 20px; min-height: 24px; padding: 0 2px; border-radius: 7px; background: transparent; border: 1px solid transparent; font-size: 12px; }
+button.task-menu:hover { background: rgba(255,255,255,.20); border-color: rgba(255,255,255,.28); }
 #weather-float-shell { background-image: linear-gradient(135deg, rgba(255,255,255,.96), rgba(226,237,251,.92)); border: 1px solid rgba(255,255,255,.98); border-radius: 13px; padding: 3px 8px; box-shadow: 0 7px 22px rgba(20,35,58,.22); }
 button.weather-float-button { background: transparent; border: 0; border-radius: 10px; padding: 1px 2px; color: #20344f; }
 button.weather-float-button:hover { background: rgba(88,126,180,.12); }
@@ -452,11 +464,30 @@ def save_json(path: Path, data: Any) -> None:
 
 
 def system_prefers_dark() -> bool:
+    # Prefer the live GTK hint when a desktop environment publishes one.
+    try:
+        gtk_settings = Gtk.Settings.get_default()
+        if gtk_settings is not None:
+            preferred = gtk_settings.get_property("gtk-application-prefer-dark-theme")
+            if preferred is True:
+                return True
+    except Exception:
+        pass
     result = run(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"])
-    if result and "prefer-dark" in result.stdout.lower():
-        return True
+    if result:
+        scheme = result.stdout.casefold()
+        if "prefer-dark" in scheme:
+            return True
+        if "prefer-light" in scheme:
+            return False
     result = run(["xfconf-query", "-c", "xsettings", "-p", "/Net/ThemeName"])
-    theme = result.stdout.lower() if result else ""
+    theme = result.stdout.casefold() if result else ""
+    if not theme:
+        try:
+            gtk_settings = Gtk.Settings.get_default()
+            theme = str(gtk_settings.get_property("gtk-theme-name") or "").casefold() if gtk_settings else ""
+        except Exception:
+            theme = ""
     return any(token in theme for token in ("dark", "night", "noir"))
 
 
@@ -582,12 +613,33 @@ def remove_glib_source(source_id: int | None) -> bool:
         return False
 
 
-def menu_popup(menu: Gtk.Menu, widget: Gtk.Widget) -> None:
+def menu_popup(menu: Gtk.Menu, widget: Gtk.Widget, event=None) -> None:
+    """Open context menus at the pointer; keep dock auto-hide suspended while open."""
     top = widget.get_toplevel()
     if hasattr(top, "_schedule_hide"):
-        menu.connect("deactivate", lambda *_: GLib.timeout_add(180, top._schedule_hide))
+        menu.connect("deactivate", lambda *_: GLib.timeout_add(220, top._schedule_hide))
     menu.show_all()
-    menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+    current_event = event
+    owns_event = False
+    if current_event is None:
+        try:
+            current_event = Gtk.get_current_event()
+            owns_event = current_event is not None
+        except Exception:
+            current_event = None
+    try:
+        if current_event is not None and hasattr(menu, "popup_at_pointer"):
+            menu.popup_at_pointer(current_event)
+        else:
+            menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_WEST, Gdk.Gravity.NORTH_WEST, None)
+    finally:
+        # Signal callback events are borrowed from GTK; only free the copy returned
+        # by gtk_get_current_event(). Freeing a borrowed event can break later menus.
+        if owns_event and current_event is not None:
+            try:
+                current_event.free()
+            except Exception:
+                pass
 
 
 def wnck_timestamp() -> int:
@@ -622,6 +674,18 @@ def setup_reorder_drag(widget: Gtk.Widget, payload: str, callback, *, source_ena
         targets = [Gtk.TargetEntry.new("application/x-macdockglass-item", Gtk.TargetFlags.SAME_APP, 0)]
         if source_enabled and not defer_source:
             widget.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, targets, Gdk.DragAction.MOVE)
+
+            def native_drag_begin(target, *_args):
+                target._veyra_drag_suppress_click = True
+
+            def native_drag_end(target, *_args):
+                # Gtk.Button may emit "clicked" after a completed native drag.
+                # Suppress that release so a reordered dock icon/window is not activated.
+                GLib.timeout_add(350, lambda: (setattr(target, "_veyra_drag_suppress_click", False), False)[1])
+
+            widget.connect("drag-begin", native_drag_begin)
+            widget.connect("drag-end", native_drag_end)
+            widget.connect("drag-failed", lambda target, *_args: (native_drag_end(target), False)[1])
         elif source_enabled:
             # Start a drag only after a real pointer movement. A normal press/release
             # therefore remains a normal Gtk.Button click (activate/minimize window).
@@ -917,12 +981,13 @@ class WorkspaceSwitcher(Gtk.Box):
         add.connect("clicked", lambda *_: self._add_workspace())
         self.pack_start(add, False, False, 0)
 
-        more = Gtk.Button(label="⋯")
+        more = Gtk.MenuButton(label="⋯")
         more.set_relief(Gtk.ReliefStyle.NONE)
         more.get_style_context().add_class("workspace-action")
         more.set_tooltip_text("Opcje aktywnego obszaru roboczego")
         more.set_sensitive(bool(spaces) and not self._workspace_action_pending)
-        more.connect("clicked", self._active_workspace_menu)
+        if spaces:
+            more.set_popup(self._build_workspace_menu(self.app._workspace_index()))
         self.pack_start(more, False, False, 0)
         self.show_all()
 
@@ -943,13 +1008,13 @@ class WorkspaceSwitcher(Gtk.Box):
     def _button_press(self, widget, event, index):
         if event.button != 3:
             return False
-        self._show_workspace_menu(widget, index)
+        self._show_workspace_menu(widget, index, event)
         return True
 
-    def _show_workspace_menu(self, widget, index):
+    def _build_workspace_menu(self, index):
         spaces = self.app.wnck_screen.get_workspaces() or []
         if not spaces:
-            return
+            return Gtk.Menu()
         index = max(0, min(int(index), len(spaces) - 1))
         menu = Gtk.Menu()
         add = Gtk.MenuItem(label="Dodaj obszar roboczy")
@@ -962,7 +1027,11 @@ class WorkspaceSwitcher(Gtk.Box):
         remove.set_sensitive(len(spaces) > 1 and not self._workspace_action_pending)
         remove.connect("activate", lambda *_: self._delete_workspace(index))
         menu.append(remove)
-        menu_popup(menu, widget)
+        menu.show_all()
+        return menu
+
+    def _show_workspace_menu(self, widget, index, event=None):
+        menu_popup(self._build_workspace_menu(index), widget, event)
 
     def _set_workspace_action_pending(self, pending: bool):
         self._workspace_action_pending = bool(pending)
@@ -1118,6 +1187,7 @@ class DockIcon(Gtk.Button):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.image = Gtk.Image()
         self.source_pixbuf = icon_pixbuf(str(item.get("icon", "application-x-executable")), 96)
+        self._scaled_icon_cache = {}
         if self.source_pixbuf:
             self._set_icon_size(self.base_size)
         else:
@@ -1140,7 +1210,12 @@ class DockIcon(Gtk.Button):
 
     def _set_icon_size(self, size: int):
         if self.source_pixbuf:
-            scaled = self.source_pixbuf.scale_simple(size, size, GdkPixbuf.InterpType.HYPER)
+            size = max(1, min(64, int(size)))
+            scaled = self._scaled_icon_cache.get(size)
+            if scaled is None:
+                # Resample once per icon/size, not on every animation frame.
+                scaled = self.source_pixbuf.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+                self._scaled_icon_cache[size] = scaled
             self.image.set_from_pixbuf(scaled)
         else:
             self.image.set_pixel_size(size)
@@ -1152,6 +1227,11 @@ class DockIcon(Gtk.Button):
             remove_glib_source(self._animation_source)
             self._animation_source = None
         self._set_icon_size(self.base_size)
+        if not self.app.settings.get("reduced_motion"):
+            self.anim_started = time.monotonic()
+            if self._animation_source:
+                remove_glib_source(self._animation_source)
+            self._animation_source = GLib.timeout_add(28, self._animate)
         return False
 
     def _leave(self, *_args):
@@ -1171,14 +1251,16 @@ class DockIcon(Gtk.Button):
             self._animation_source = None
             return False
         elapsed = time.monotonic() - self.anim_started
-        duration = .22
+        duration = .56
         progress = min(1.0, elapsed / duration)
-        eased = 1.0 - pow(1.0 - progress, 3)
-        size = self.base_size + int(4 * eased)
+        # Three visible spring peaks; scaled pixbufs are cached, so frames do not resample.
+        envelope = 1.0 - progress * .38
+        hop = abs(math.sin(progress * math.pi * 3.0))
+        size = self.base_size + int(round(12.0 * hop * envelope))
         self._set_icon_size(size)
-        if elapsed >= duration:
-            self._set_icon_size(self.base_size + 4)
-            self.anim_started = 0
+        if progress >= 1.0:
+            self._set_icon_size(self.base_size)
+            self.anim_started = 0.0
             self._animation_source = None
             return False
         return True
@@ -1201,12 +1283,15 @@ class DockIcon(Gtk.Button):
 
     def _button_press(self, _widget, event):
         if event.button == 3:
-            self._context_menu()
+            self._context_menu(event)
             return True
         # Left-button dragging is handled by GTK DnD to reorder pinned items.
         return False
 
     def _clicked(self, *_args):
+        if getattr(self, "_veyra_drag_suppress_click", False):
+            self._veyra_drag_suppress_click = False
+            return False
         self.app.activate_or_launch(self.item)
 
     def set_active(self, active: bool):
@@ -1218,7 +1303,7 @@ class DockIcon(Gtk.Button):
             context.remove_class("active-app")
             self.indicator.hide()
 
-    def _context_menu(self):
+    def _context_menu(self, event=None):
         menu = Gtk.Menu()
         self._menu_item(menu, f"Otwórz {self.item.get('name', 'aplikację')}", lambda: self.app.launch(self.item))
         menu.append(Gtk.SeparatorMenuItem())
@@ -1238,7 +1323,7 @@ class DockIcon(Gtk.Button):
         self._menu_item(menu, "Przesuń w prawo", lambda: self.app.move_launcher(self.item, 1))
         menu.append(Gtk.SeparatorMenuItem())
         self._menu_item(menu, "Usuń z Docka", lambda: self.app.remove_launcher(self.item))
-        menu_popup(menu, self)
+        menu_popup(menu, self, event)
 
     @staticmethod
     def _menu_item(menu, label, callback):
@@ -1349,7 +1434,7 @@ class TopBar(Gtk.Window):
         # Some X11 clients do not emit a timely window-opened/name-changed
         # notification through libwnck. A light heartbeat guarantees that new
         # windows and workspace moves eventually appear in the task strip.
-        poll_seconds = 5 if self.app.settings.get("low_memory_mode", False) else 2
+        poll_seconds = 12 if self.app.settings.get("low_memory_mode", False) else 7
         self._task_poll_source = GLib.timeout_add_seconds(poll_seconds, self.refresh)
 
     def _build(self):
@@ -1707,6 +1792,7 @@ class TopBar(Gtk.Window):
                 active_workspace_number = int(active_workspace.get_number()) + 1 if active_workspace is not None else None
             except Exception:
                 active_workspace_number = None
+            task_buttons = []
             if not wins:
                 empty = Gtk.Label(label="Brak otwartych okien")
                 empty.set_name("topbar-empty-tasks")
@@ -1767,15 +1853,26 @@ class TopBar(Gtk.Window):
                     button,
                     self._task_key(win),
                     self.handle_task_drag_drop,
-                    defer_source=True,
                 )
                 button.connect("enter-notify-event", self._task_hover, True)
                 button.connect("leave-notify-event", self._task_hover, False)
-                # Dragging is threshold-triggered in setup_reorder_drag so a click stays a click.
-                self.task_row.pack_start(button, False, False, 0)
+                # GTK's native DnD threshold preserves normal click activation while
+                # reliably starting a drag after a real pointer movement.
+                task_wrap = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=1)
+                task_wrap.get_style_context().add_class("top-task-wrap")
+                task_wrap.pack_start(button, True, True, 0)
+                overflow = Gtk.MenuButton(label="⋯")
+                overflow.set_relief(Gtk.ReliefStyle.NONE)
+                overflow.get_style_context().add_class("task-menu")
+                overflow.set_focus_on_click(False)
+                overflow.set_tooltip_text("Opcje tego okna")
+                overflow.set_popup(self._build_task_menu(int(win.get_xid())))
+                task_wrap.pack_start(overflow, False, False, 0)
+                self.task_row.pack_start(task_wrap, False, False, 0)
+                task_buttons.append(button)
             self.task_row.show_all()
             self.task_window_ids = ids
-            self.task_buttons = list(self.task_row.get_children())
+            self.task_buttons = task_buttons
             self.task_windows = wins
         active = self.app.wnck_screen.get_active_window()
         for button, win in zip(getattr(self, "task_buttons", []), getattr(self, "task_windows", [])):
@@ -1938,6 +2035,40 @@ class TopBar(Gtk.Window):
             GLib.timeout_add(45, lambda: self.active_revealer.set_reveal_child(True) or False)
         return False
 
+    def _build_task_menu(self, xid):
+        menu = Gtk.Menu()
+        def with_window(action):
+            def invoke(*_args):
+                win = self._find_live_window(xid)
+                if win is None:
+                    self.refresh()
+                    return
+                if action == "activate":
+                    self.app.activate_window(win)
+                elif action == "restore":
+                    self.app.restore_window(win, activate=True)
+                elif action == "minimize":
+                    self.app.minimize_window(win)
+                elif action == "maximize":
+                    win.maximize()
+                elif action == "unmaximize":
+                    win.unmaximize()
+                elif action == "close":
+                    win.close(Gtk.get_current_event_time())
+                elif action == "pin":
+                    self.app.pin_window(win)
+            return invoke
+        self._menu_item(menu, "Uaktywnij okno", with_window("activate"))
+        self._menu_item(menu, "Przywróć", with_window("restore"))
+        self._menu_item(menu, "Minimalizuj", with_window("minimize"))
+        self._menu_item(menu, "Maksymalizuj", with_window("maximize"))
+        self._menu_item(menu, "Przywróć rozmiar", with_window("unmaximize"))
+        menu.append(Gtk.SeparatorMenuItem())
+        self._menu_item(menu, "Przypnij do Docka", with_window("pin"))
+        self._menu_item(menu, "Zamknij okno", with_window("close"))
+        menu.show_all()
+        return menu
+
     def _task_context_menu(self, _button, event, xid):
         if event.button != 3:
             return False
@@ -1959,7 +2090,7 @@ class TopBar(Gtk.Window):
         self._menu_item(menu, "Zamknij okno", lambda: win.close(Gtk.get_current_event_time()))
         menu.append(Gtk.SeparatorMenuItem())
         self._menu_item(menu, "Przypnij aplikację do Docka", lambda: self.app.pin_window(win))
-        menu_popup(menu, _button)
+        menu_popup(menu, _button, event)
         return True
 
     @staticmethod
@@ -2108,33 +2239,85 @@ class MacDockWindow(Gtk.Window):
         search.set_tooltip_text("Biblioteka aplikacji · Aplikacje"); search.connect("clicked", lambda *_: self.app.show_launcher())
         row.pack_start(search, False, False, 0)
         self.utility_buttons.append(search)
-        control = Gtk.Button(label="⋯")
+        control = Gtk.MenuButton(label="⋯")
+        control.set_relief(Gtk.ReliefStyle.NONE)
         control.get_style_context().add_class("utility-button")
-        control.set_tooltip_text("Więcej opcji · Centrum sterowania")
-        control.connect("clicked", self._open_control_center)
+        control.set_tooltip_text("Więcej opcji · Ustawienia i narzędzia Veyra")
+        self.control_button = control
+        overflow_menu = Gtk.Menu()
+        self._add_menu_item(overflow_menu, "Centrum sterowania…", lambda: self._open_control_center(self.control_button))
+        self._add_menu_item(overflow_menu, "Ustawienia Veyra…", lambda: self.app.open_preferences())
+        self._add_menu_item(overflow_menu, "Update Center…", lambda: self.app.show_update_center())
+        self._add_menu_item(overflow_menu, "Adresy IP i diagnostyka…", self.app.show_network_info)
+        overflow_menu.append(Gtk.SeparatorMenuItem())
+        self._add_menu_item(overflow_menu, "Zamknij Veyra i przywróć XFCE", self.app.quit_and_restore_panels)
+        overflow_menu.show_all()
+        control.set_popup(overflow_menu)
         row.pack_start(control, False, False, 0)
         self.utility_buttons.append(control)
-        self.music_button = Gtk.Button()
-        self.music_button.set_relief(Gtk.ReliefStyle.NONE)
-        self.music_button.get_style_context().add_class("music-widget")
-        self.music_button.set_focus_on_click(False)
+        # A compact but fully usable MPRIS controller: title, seek bar, position,
+        # previous/play-pause/next. The shell is an EventBox so right-click menus
+        # do not steal the controls' normal button handling.
+        self.music_button = Gtk.EventBox()
+        self.music_button.set_name("music-widget-shell")
+        self.music_button.set_visible_window(True)
+        self.music_button.set_tooltip_text("Sterowanie odtwarzaczem MPRIS")
+        self.music_button.connect("button-press-event", self._music_context)
+        self.music_button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         music_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.music_icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic", Gtk.IconSize.MENU)
         self.music_icon.set_pixel_size(15)
-        self.music_label = Gtk.Label(label="Brak muzyki")
-        self.music_label.set_ellipsize(3)
-        self.music_label.set_max_width_chars(19)
-        self.music_label.get_style_context().add_class("music-widget-label")
         music_row.pack_start(self.music_icon, False, False, 0)
-        music_row.pack_start(self.music_label, True, True, 0)
+
+        music_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.music_label = Gtk.Label(label="Brak muzyki", xalign=0)
+        self.music_label.set_ellipsize(3)
+        self.music_label.set_max_width_chars(22)
+        self.music_label.get_style_context().add_class("music-widget-label")
+        music_info.pack_start(self.music_label, False, False, 0)
+        progress_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.music_progress = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
+        self.music_progress.set_draw_value(False)
+        self.music_progress.set_hexpand(True)
+        self.music_progress.set_size_request(92, 12)
+        self.music_progress.get_style_context().add_class("music-progress")
+        self.music_progress.set_sensitive(False)
+        self.music_progress.connect("value-changed", self._music_seek_changed)
+        self.music_progress.connect("button-release-event", self._music_seek_commit)
+        self.music_progress.connect("key-release-event", self._music_seek_commit)
+        self.music_time = Gtk.Label(label="0:00 / 0:00")
+        self.music_time.get_style_context().add_class("music-widget-time")
+        progress_row.pack_start(self.music_progress, True, True, 0)
+        progress_row.pack_start(self.music_time, False, False, 0)
+        music_info.pack_start(progress_row, False, False, 0)
+        music_row.pack_start(music_info, True, True, 0)
+
+        self.music_prev = Gtk.Button.new_from_icon_name("media-skip-backward-symbolic", Gtk.IconSize.MENU)
+        self.music_play = Gtk.Button.new_from_icon_name("media-playback-start-symbolic", Gtk.IconSize.MENU)
+        self.music_next = Gtk.Button.new_from_icon_name("media-skip-forward-symbolic", Gtk.IconSize.MENU)
+        for control_button in (self.music_prev, self.music_play, self.music_next):
+            control_button.set_relief(Gtk.ReliefStyle.NONE)
+            control_button.set_focus_on_click(False)
+            control_button.get_style_context().add_class("music-control")
+            control_button.set_size_request(21, 21)
+        self.music_prev.set_tooltip_text("Poprzedni utwór")
+        self.music_play.set_tooltip_text("Odtwórz / wstrzymaj")
+        self.music_next.set_tooltip_text("Następny utwór")
+        self.music_prev.connect("clicked", lambda *_: self._player_action("previous"))
+        self.music_play.connect("clicked", lambda *_: self._player_action("play-pause"))
+        self.music_next.connect("clicked", lambda *_: self._player_action("next"))
+        music_row.pack_start(self.music_prev, False, False, 0)
+        music_row.pack_start(self.music_play, False, False, 0)
+        music_row.pack_start(self.music_next, False, False, 0)
         self.music_button.add(music_row)
-        self.music_button.set_tooltip_text("Odtwarzacz MPRIS · kliknij, aby odtworzyć lub wstrzymać; prawy klik: sterowanie")
-        self.music_button.connect("clicked", self._music_toggle)
-        self.music_button.connect("button-press-event", self._music_context)
-        self.music_button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
         self.music_button.set_no_show_all(not bool(self.app.settings.get("music_widget_enabled", True)))
         row.pack_start(self.music_button, False, False, 2)
         self._music_fetching = False
+        self._music_updating = False
+        self._music_seek_pending = False
+        self._music_position_seconds = 0.0
+        self._music_position_clock = time.monotonic()
+        self._music_progress_source = GLib.timeout_add_seconds(1, self._update_music_progress)
         self.music_state = None
         self.clock = Gtk.Label(); self.clock.set_name("dock-clock")
         self.clock.set_no_show_all(not bool(self.app.settings.get("show_clock", True)))
@@ -2156,20 +2339,33 @@ class MacDockWindow(Gtk.Window):
     def _tick_music(self):
         if not self.app.settings.get("music_widget_enabled", True):
             return True
+        # Do not spawn playerctl subprocesses while a fullscreen game is active.
+        if getattr(self.app, "_fullscreen_suppressed", False):
+            return True
         if self._music_fetching or getattr(self.app, "_shutdown_started", False):
             return True
         self._music_fetching = True
+
         def worker():
             state = None
             error = ""
             if shutil.which("playerctl"):
                 try:
                     result = subprocess.run(
-                        ["playerctl", "-a", "metadata", "--format", "{{status}}\t{{title}}\t{{artist}}\t{{playerName}}"],
+                        ["playerctl", "-a", "metadata", "--format", "{{status}}\t{{title}}\t{{artist}}\t{{playerName}}\t{{mpris:length}}"],
                         capture_output=True, text=True, timeout=1.8, check=False,
                     )
                     if result.returncode == 0:
                         state = parse_playerctl_output(result.stdout)
+                        if state and state.get("player"):
+                            position = subprocess.run(
+                                ["playerctl", "--player", str(state["player"]), "position"],
+                                capture_output=True, text=True, timeout=1.0, check=False,
+                            )
+                            try:
+                                state["position_seconds"] = max(0.0, float(position.stdout.strip())) if position.returncode == 0 else 0.0
+                            except (TypeError, ValueError):
+                                state["position_seconds"] = 0.0
                     elif result.stderr.strip():
                         error = result.stderr.strip()[:120]
                 except (OSError, subprocess.TimeoutExpired) as exc:
@@ -2185,30 +2381,108 @@ class MacDockWindow(Gtk.Window):
         if getattr(self.app, "_shutdown_started", False):
             return False
         self.music_state = state
-        if state:
-            self.music_label.set_text(compact_track_label(state, 26))
-            title = str(state.get("title") or "Nieznany utwór")
-            artist = str(state.get("artist") or "")
-            player = str(state.get("player") or "Odtwarzacz")
-            status = str(state.get("status") or "unknown")
-            self.music_button.set_tooltip_text(f"{title} · {artist} · {player} · {status}\nKliknij: play/pause · prawy klik: sterowanie")
-            icon_name = "media-playback-start-symbolic" if status == "playing" else "audio-x-generic-symbolic"
-            self.music_icon.set_from_icon_name(icon_name, Gtk.IconSize.MENU)
-        else:
-            self.music_label.set_text("Brak muzyki")
-            self.music_icon.set_from_icon_name("audio-x-generic-symbolic", Gtk.IconSize.MENU)
-            suffix = f" ({error})" if error else ""
-            self.music_button.set_tooltip_text("Brak aktywnego utworu" + suffix + " · playerctl/MPRIS")
+        self._music_updating = True
+        try:
+            if state:
+                title = str(state.get("title") or "Nieznany utwór")
+                artist = str(state.get("artist") or "")
+                player = str(state.get("player") or "Odtwarzacz")
+                status = str(state.get("status") or "unknown")
+                duration = max(0.0, float(state.get("duration_seconds") or 0.0))
+                position = max(0.0, float(state.get("position_seconds") or 0.0))
+                if duration > 0:
+                    position = min(position, duration)
+                self._music_position_seconds = position
+                self._music_position_clock = time.monotonic()
+                self._music_duration_seconds = duration
+                self._music_is_playing = status == "playing"
+                self.music_label.set_text(compact_track_label(state, 30))
+                self.music_progress.set_range(0.0, max(1.0, duration))
+                self.music_progress.set_value(position)
+                self.music_progress.set_sensitive(duration > 0)
+                self.music_time.set_text(f"{format_media_time(position)} / {format_media_time(duration)}")
+                icon_name = "media-playback-pause-symbolic" if self._music_is_playing else "media-playback-start-symbolic"
+                self.music_play.set_image(Gtk.Image.new_from_icon_name(icon_name, Gtk.IconSize.MENU))
+                self.music_play.set_tooltip_text("Wstrzymaj" if self._music_is_playing else "Odtwórz")
+                for button in (self.music_prev, self.music_play, self.music_next):
+                    button.set_sensitive(True)
+                self.music_button.set_tooltip_text(f"{title} · {artist} · {player} · {status}\nLewy klik na przyciskach: sterowanie · przeciągnij suwak, aby przewinąć · prawy klik: więcej")
+            else:
+                self._music_position_seconds = 0.0
+                self._music_duration_seconds = 0.0
+                self._music_is_playing = False
+                self.music_label.set_text("Brak muzyki")
+                self.music_progress.set_range(0.0, 1.0)
+                self.music_progress.set_value(0.0)
+                self.music_progress.set_sensitive(False)
+                self.music_time.set_text("0:00 / 0:00")
+                self.music_play.set_image(Gtk.Image.new_from_icon_name("media-playback-start-symbolic", Gtk.IconSize.MENU))
+                self.music_play.set_tooltip_text("Brak aktywnego odtwarzacza")
+                for button in (self.music_prev, self.music_play, self.music_next):
+                    button.set_sensitive(False)
+                suffix = f" ({error})" if error else ""
+                self.music_button.set_tooltip_text("Brak aktywnego utworu" + suffix + " · playerctl/MPRIS")
+        finally:
+            self._music_updating = False
+        return False
+
+    def _update_music_progress(self):
+        if getattr(self.app, "_shutdown_started", False):
+            return False
+        if not self.app.settings.get("music_widget_enabled", True):
+            return True
+        if getattr(self.app, "_fullscreen_suppressed", False) or self._music_seek_pending:
+            return True
+        if not self.music_state or not getattr(self, "_music_duration_seconds", 0):
+            return True
+        position = float(self._music_position_seconds)
+        if getattr(self, "_music_is_playing", False):
+            position += max(0.0, time.monotonic() - self._music_position_clock)
+        duration = float(self._music_duration_seconds)
+        position = min(duration, max(0.0, position))
+        self._music_updating = True
+        try:
+            self.music_progress.set_value(position)
+            self.music_time.set_text(f"{format_media_time(position)} / {format_media_time(duration)}")
+        finally:
+            self._music_updating = False
+        return True
+
+    def _music_seek_changed(self, scale):
+        if self._music_updating or not self.music_state:
+            return False
+        self._music_seek_pending = True
+        self.music_time.set_text(
+            f"{format_media_time(scale.get_value())} / {format_media_time(getattr(self, '_music_duration_seconds', 0))}"
+        )
+        return False
+
+    def _music_seek_commit(self, _scale, _event):
+        if self._music_seek_pending and self.music_state and self.music_state.get("player"):
+            seconds = max(0.0, float(self.music_progress.get_value()))
+            command = ["playerctl", "--player", str(self.music_state["player"]), "position", f"{seconds:.3f}"]
+            try:
+                subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                self._music_position_seconds = seconds
+                self._music_position_clock = time.monotonic()
+            except OSError as exc:
+                self.app.notify(f"Nie udało się przewinąć utworu: {exc}")
+            self._music_seek_pending = False
+            GLib.timeout_add(350, self._tick_music_once)
         return False
 
     def _player_action(self, action):
         if not shutil.which("playerctl"):
-            self.app.notify("Brakuje playerctl. Zainstaluj aktualizację Veyra 0.11.0.")
+            self.app.notify("Brakuje playerctl. Doinstaluj pakiet playerctl.")
             return
         command = ["playerctl"]
         if self.music_state and self.music_state.get("player"):
-            command.extend(["--player", self.music_state["player"]])
-        command.append(action)
+            command.extend(["--player", str(self.music_state["player"])])
+        action_text = str(action)
+        if action_text.startswith(("volume ", "shuffle ", "loop ")):
+            command.extend(action_text.split())
+        else:
+            command.append(action_text)
         try:
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             GLib.timeout_add(450, self._tick_music_once)
@@ -2231,10 +2505,24 @@ class MacDockWindow(Gtk.Window):
             item.connect("activate", lambda *_args, command=action: self._player_action(command))
             menu.append(item)
         menu.append(Gtk.SeparatorMenuItem())
+        self._add_menu_item(menu, "Głośniej", lambda: self._player_action("volume 0.05+"))
+        self._add_menu_item(menu, "Ciszej", lambda: self._player_action("volume 0.05-"))
+        self._add_menu_item(menu, "Wycisz", lambda: self._player_action("volume 0"))
+        menu.append(Gtk.SeparatorMenuItem())
+        self._add_menu_item(menu, "Losowo · przełącz", lambda: self._player_action("shuffle Toggle"))
+        repeat_menu = Gtk.MenuItem(label="Powtarzanie")
+        repeat_submenu = Gtk.Menu()
+        for label, command in (("Wyłącz", "loop None"), ("Utwór", "loop Track"), ("Playlista", "loop Playlist")):
+            option = Gtk.MenuItem(label=label)
+            option.connect("activate", lambda *_args, value=command: self._player_action(value))
+            repeat_submenu.append(option)
+        repeat_menu.set_submenu(repeat_submenu)
+        menu.append(repeat_menu)
+        menu.append(Gtk.SeparatorMenuItem())
         refresh = Gtk.MenuItem(label="Odśwież informacje o utworze")
         refresh.connect("activate", lambda *_: self._tick_music())
         menu.append(refresh)
-        menu_popup(menu, _button)
+        menu_popup(menu, _button, event)
         return True
 
     def _append_icon(self, item):
@@ -2269,7 +2557,7 @@ class MacDockWindow(Gtk.Window):
         for button in getattr(self, "utility_buttons", []):
             button.set_size_request(utility_size, utility_size)
         self._apply_music_visibility()
-        self.music_button.set_size_request(max(96, round(138 * factor)), max(22, round(28 * factor)))
+        self.music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))
         divider_height = max(16, round(22 * factor))
         for divider in getattr(self, "dividers", []):
             divider.set_size_request(1, divider_height)
@@ -2395,7 +2683,7 @@ class MacDockWindow(Gtk.Window):
         self._add_menu_item(menu, "Odśwież ikony", self.app.rebuild_icons)
         self._add_menu_item(menu, "Ustawienia XFCE", lambda: launch_detached(["xfce4-settings-manager"]))
         self._add_menu_item(menu, "Zamknij dock i przywróć panel XFCE", self.app.quit_and_restore_panels)
-        menu_popup(menu, self)
+        menu_popup(menu, self, event)
 
     @staticmethod
     def _add_menu_item(menu, label, callback):
@@ -2426,6 +2714,7 @@ class MacDockWindow(Gtk.Window):
         state = "Włączone" if wifi_on else "Wyłączone"
         self._add_menu_item(menu, f"Wi-Fi: {state} · przełącz", lambda: run(["nmcli", "radio", "wifi", "off" if wifi_on else "on"]))
         menu.append(Gtk.SeparatorMenuItem())
+        self._add_menu_item(menu, "Adresy IP i diagnostyka…", self.app.show_network_info)
         self._add_menu_item(menu, "Edytuj połączenia…", lambda: launch_detached(["nm-connection-editor"]))
         menu_popup(menu, widget)
 
@@ -2465,20 +2754,45 @@ class MacDockWindow(Gtk.Window):
 
     def _run_active_marker_refresh(self):
         self._marker_refresh_source = None
-        self.update_active_markers()
+        if not getattr(self.app, "_fullscreen_suppressed", False):
+            self.update_active_markers()
         return False
 
     def update_active_markers(self):
+        if getattr(self.app, "_fullscreen_suppressed", False):
+            return False
         windows = self.app.wnck_screen.get_windows() or []
         active = self.app.wnck_screen.get_active_window()
+        window_haystacks = []
+        for win in windows:
+            try:
+                if win.is_skip_tasklist():
+                    continue
+                app = win.get_application()
+                haystack = " ".join((
+                    str(win.get_name() or ""),
+                    str(win.get_class_group_name() or ""),
+                    str(app.get_name() if app else ""),
+                )).casefold()
+                window_haystacks.append(haystack)
+            except Exception:
+                continue
         active_info = ""
         if active:
-            active_info = " ".join((str(active.get_name() or ""), str(active.get_class_group_name() or ""))).lower()
+            try:
+                active_app = active.get_application()
+                active_info = " ".join((
+                    str(active.get_name() or ""),
+                    str(active.get_class_group_name() or ""),
+                    str(active_app.get_name() if active_app else ""),
+                )).casefold()
+            except Exception:
+                active_info = str(active.get_name() or "").casefold()
         for icon in self.icons:
-            terms = [str(x).lower() for x in icon.item.get("match", [])]
-            current_windows = self.app.windows_for(icon.item, windows)
+            terms = [str(x).casefold() for x in icon.item.get("match", [])]
+            is_open = any(any(term in haystack for term in terms) for haystack in window_haystacks) if terms else False
             is_active = any(term in active_info for term in terms) if terms else False
-            icon.set_active(bool(current_windows) or is_active)
+            icon.set_active(is_open or is_active)
         return False
 
 
@@ -3080,7 +3394,7 @@ class OverviewOverlay(Gtk.Window):
         item.connect("activate", lambda *_: self._toggle_maximize(xid)); menu.append(item)
         item = Gtk.MenuItem(label="Zamknij")
         item.connect("activate", lambda *_: self._close_from_overview(xid)); menu.append(item)
-        menu_popup(menu, _button)
+        menu_popup(menu, _button, event)
         return True
 
     def _toggle_maximize(self, xid):
@@ -3499,14 +3813,14 @@ class LaunchPointerAnimation(Gtk.Window):
             self.hide()
             return
         self._started = time.monotonic()
-        self._source = GLib.timeout_add(32, self._tick)
+        self._source = GLib.timeout_add(40, self._tick)
 
     def _tick(self):
         if getattr(self.app, "_shutdown_started", False):
             self.stop()
             return False
         elapsed = time.monotonic() - self._started
-        duration = 0.68
+        duration = 0.78
         progress = min(1.0, elapsed / duration)
         try:
             display = Gdk.Display.get_default()
@@ -3516,7 +3830,7 @@ class LaunchPointerAnimation(Gtk.Window):
                 self.stop()
                 return False
             _screen, x, y = pointer.get_position()
-            bounce = abs(math.sin(progress * math.pi * 3.0)) * (9.0 * (1.0 - progress * .45))
+            bounce = abs(math.sin(progress * math.pi * 3.0)) * (11.0 * (1.0 - progress * .45))
             self.move(int(x + 10), int(y - 26 - bounce))
             self.set_opacity(max(0.0, 1.0 - max(0.0, (progress - .70) / .30)))
         except Exception:
@@ -3575,6 +3889,15 @@ class MacDockApp:
         self.settings.setdefault("music_widget_enabled", True)
         self.settings.setdefault("launch_animation", True)
         self.settings["gpu_monitor_enabled"] = False
+        if not self.settings.get("weather_v0123_migrated"):
+            # Earlier builds cached a single IP provider's coordinates indefinitely.
+            # Refresh once through the provider-fallback resolver and turn the HUD on.
+            self.settings["weather_enabled"] = True
+            self.settings["weather_latitude"] = None
+            self.settings["weather_longitude"] = None
+            self.settings["weather_geo_provider"] = ""
+            self.settings["weather_geo_updated"] = 0
+            self.settings["weather_v0123_migrated"] = True
         # Activate the custom black Veyra pointer once on upgrade; later choices
         # (including "Systemowy") are respected and are not overwritten.
         if not self.settings.get("cursor_v091_migrated"):
@@ -3674,12 +3997,12 @@ class MacDockApp:
         self._fullscreen_suppressed = False
         self._fullscreen_candidate = None
         self._fullscreen_candidate_since = 0.0
-        self._fullscreen_watch_source = GLib.timeout_add(500 if self.settings.get("low_memory_mode", False) else 280, self._watch_fullscreen_window)
+        self._fullscreen_watch_source = GLib.timeout_add(1100 if self.settings.get("low_memory_mode", False) else 850, self._watch_fullscreen_window)
         # Poll the bottom edge so the auto-hidden dock can be revealed reliably
         # even when the off-screen 2px dock sensor misses an EnterNotify event.
-        edge_interval = 320 if self.settings.get("low_memory_mode", False) else 140
+        edge_interval = 700 if self.settings.get("low_memory_mode", False) else 420
         self.edge_watch_source = GLib.timeout_add(edge_interval, self._watch_dock_edge)
-        self.ui_refresh_interval = 5000 if self.settings.get("low_memory_mode", False) else 2500
+        self.ui_refresh_interval = 12000 if self.settings.get("low_memory_mode", False) else 8000
         self.ui_refresh_source = GLib.timeout_add(self.ui_refresh_interval, self.refresh_ui)
         self.weather_source = None
         self._weather_fetching = False
@@ -3727,8 +4050,8 @@ class MacDockApp:
 
     def _sync_rainbow_animation(self):
         enabled = self.settings.get("panel_style") == "rainbow" and bool(self.settings.get("rainbow_animate")) and not self.settings.get("reduced_motion")
-        if enabled and self.rainbow_source is None:
-            self.rainbow_source = GLib.timeout_add(110, self._animate_rainbow)
+        if enabled and self.rainbow_source is None and not getattr(self, "_fullscreen_suppressed", False):
+            self.rainbow_source = GLib.timeout_add(650, self._animate_rainbow)
         elif not enabled and self.rainbow_source is not None:
             try:
                 remove_glib_source(self.rainbow_source)
@@ -3738,7 +4061,8 @@ class MacDockApp:
             apply_panel_appearance(self.settings, self._rainbow_hue)
 
     def _animate_rainbow(self):
-        if self.settings.get("panel_style") != "rainbow" or not self.settings.get("rainbow_animate") or self.settings.get("reduced_motion"):
+        if (self.settings.get("panel_style") != "rainbow" or not self.settings.get("rainbow_animate")
+                or self.settings.get("reduced_motion") or self._fullscreen_suppressed):
             self.rainbow_source = None
             return False
         self._rainbow_hue = (self._rainbow_hue + 5.5) % 360.0
@@ -3906,10 +4230,14 @@ class MacDockApp:
             self.dock._schedule_hide()
         else:
             self.dock.show_dock()
+        GLib.timeout_add(500, self.dock._tick_music_once)
 
     def refresh_ui(self):
+        # Do not enumerate Wnck windows or repaint dock indicators over a game.
+        # Wnck signals trigger a fresh render as soon as fullscreen ends.
+        if getattr(self, "_fullscreen_suppressed", False):
+            return True
         try:
-            self.topbar.refresh()
             self.dock.update_active_markers()
         except Exception:
             pass
@@ -3989,7 +4317,7 @@ class MacDockApp:
         self.theme = detect_theme(self.settings)
         self._theme_choice = self.settings.get("theme", "system")
         add_css(self.theme, self.settings)
-        wanted_interval = 5000 if self.settings.get("low_memory_mode", False) else 2500
+        wanted_interval = 12000 if self.settings.get("low_memory_mode", False) else 8000
         if wanted_interval != self.ui_refresh_interval:
             if self.ui_refresh_source:
                 remove_glib_source(self.ui_refresh_source)
@@ -4087,10 +4415,10 @@ class MacDockApp:
         return True
 
     def refresh_weather(self, force=False):
-        """Fetch opt-in weather using approximate IP location and Open-Meteo.
+        """Fetch weather using cached IP geolocation with three-provider fallback.
 
-        Location is cached after the first successful lookup. This is IP-based,
-        not GPS; the weather widget stays disabled unless the user enables it.
+        IP geolocation is approximate, not GPS. Coordinates are refreshed weekly;
+        forecast requests remain off the GTK main thread.
         """
         if not self.settings.get("weather_enabled", False) or self._weather_fetching:
             return False
@@ -4117,6 +4445,8 @@ class MacDockApp:
                 latitude = self.settings.get("weather_latitude")
                 longitude = self.settings.get("weather_longitude")
                 location = str(self.settings.get("weather_location", "") or "").strip()
+                geo_provider = str(self.settings.get("weather_geo_provider", "cache") or "cache")
+                geo_ip = str(self.settings.get("weather_ip", "") or "")
                 try:
                     latitude = float(latitude) if latitude is not None else None
                     longitude = float(longitude) if longitude is not None else None
@@ -4126,18 +4456,33 @@ class MacDockApp:
                         raise ValueError("longitude out of range")
                 except (TypeError, ValueError):
                     latitude = longitude = None
-                if latitude is None or longitude is None:
-                    geo = read_json("https://ipapi.co/json/", f"VeyraShell/{VERSION} weather-location")
-                    latitude = float(geo.get("latitude"))
-                    longitude = float(geo.get("longitude"))
-                    city = str(geo.get("city") or "").strip()
-                    region = str(geo.get("region") or "").strip()
-                    country = str(geo.get("country_name") or geo.get("country") or "").strip()
-                    location = city or region or country or "Przybliżona lokalizacja"
-                    if region and city and region.casefold() != city.casefold():
-                        location = f"{city}, {region}"
-                    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-                        raise RuntimeError("Usługa lokalizacji zwróciła błędne współrzędne")
+
+                geo_checked = int(self.settings.get("weather_geo_updated", 0) or 0)
+                geo_stale = not geo_checked or now - geo_checked > 7 * 86400
+                if latitude is None or longitude is None or (geo_stale and geo_provider != "manual"):
+                    providers = (
+                        ("ipapi", "https://ipapi.co/json/"),
+                        ("ipwho", "https://ipwho.is/"),
+                        ("ipinfo", "https://ipinfo.io/json"),
+                    )
+                    geo_data = None
+                    provider_errors = []
+                    for provider_name, geo_url in providers:
+                        try:
+                            raw_geo = read_json(geo_url, f"VeyraShell/{VERSION} weather-location")
+                            geo_data = parse_geolocation_payload(provider_name, raw_geo)
+                            if geo_data:
+                                break
+                            provider_errors.append(f"{provider_name}: nieprawidłowe dane")
+                        except Exception as geo_exc:
+                            provider_errors.append(f"{provider_name}: {str(geo_exc)[:60]}")
+                    if not geo_data:
+                        raise RuntimeError("Nie udało się ustalić lokalizacji IP. " + "; ".join(provider_errors))
+                    latitude = float(geo_data["latitude"])
+                    longitude = float(geo_data["longitude"])
+                    location = str(geo_data.get("location") or "Przybliżona lokalizacja")
+                    geo_provider = str(geo_data.get("provider") or "IP")
+                    geo_ip = str(geo_data.get("ip") or "")
 
                 params = urlencode({
                     "latitude": latitude,
@@ -4156,6 +4501,7 @@ class MacDockApp:
                 description, icon_key = weather_condition(code, is_day)
                 result_data = {
                     "latitude": latitude, "longitude": longitude, "location": location,
+                    "geo_provider": geo_provider, "ip": geo_ip,
                     "description": description, "weather_icon": icon_key,
                     "temperature": round(float(current["temperature_2m"])),
                     "feels_like": round(float(current.get("apparent_temperature", current["temperature_2m"]))),
@@ -4197,6 +4543,9 @@ class MacDockApp:
             "weather_longitude": float(data["longitude"]),
             "weather_text": f"{temperature}°C · {description}",
             "weather_updated": int(time.time()), "weather_error": "",
+            "weather_geo_provider": str(data.get("geo_provider") or "cache"),
+            "weather_geo_updated": int(time.time()) if data.get("geo_provider") not in (None, "cache", "manual") else int(self.settings.get("weather_geo_updated", 0) or time.time()),
+            "weather_ip": str(data.get("ip") or self.settings.get("weather_ip", "")),
         })
         save_json(SETTINGS_FILE, self.settings)
         return False
@@ -4219,7 +4568,7 @@ class MacDockApp:
             window = getattr(self, window_name, None)
             if window is None:
                 continue
-            for source_attr in ("frame_source", "commit_timer", "hide_timer", "_marker_refresh_source", "_animation_source", "_music_source", "clock_source", "_refresh_source", "_active_process_source"):
+            for source_attr in ("frame_source", "commit_timer", "hide_timer", "_marker_refresh_source", "_animation_source", "_music_source", "_music_progress_source", "clock_source", "_refresh_source", "_active_process_source"):
                 source_id = getattr(window, source_attr, None)
                 if source_id:
                     remove_glib_source(source_id)
@@ -4559,6 +4908,124 @@ class MacDockApp:
         save_json(LAUNCHERS_FILE, self.launchers)
         self.rebuild_icons()
         return True
+
+    def show_network_info(self, *_args):
+        """Show actual local interface addresses and asynchronously resolve the public IP."""
+        dialog = _new_modal_dialog("Sieć · adresy IP", self.dock)
+        dialog.add_button("Zamknij", Gtk.ResponseType.CLOSE)
+        dialog.set_default_size(520, 360)
+        content = dialog.get_content_area()
+        content.set_spacing(8)
+        content.set_margin_top(14)
+        content.set_margin_bottom(14)
+        content.set_margin_start(16)
+        content.set_margin_end(16)
+        heading = Gtk.Label(label="Połączenie sieciowe", xalign=0)
+        heading.get_style_context().add_class("popover-title")
+        content.pack_start(heading, False, False, 0)
+        local_label = Gtk.Label(label="Odczytuję interfejsy sieciowe…", xalign=0)
+        local_label.set_selectable(True)
+        local_label.set_line_wrap(True)
+        content.pack_start(local_label, False, False, 0)
+        gateway_label = Gtk.Label(label="Brama domyślna: —", xalign=0)
+        gateway_label.set_selectable(True)
+        content.pack_start(gateway_label, False, False, 0)
+        public_label = Gtk.Label(label="Publiczny adres IP: sprawdzanie…", xalign=0)
+        public_label.set_selectable(True)
+        content.pack_start(public_label, False, False, 0)
+        provider_label = Gtk.Label(label="Adres publiczny jest pobierany z zewnętrznego serwisu; lokalne adresy są odczytywane z systemu.", xalign=0, wrap=True)
+        provider_label.get_style_context().add_class("popover-subtitle")
+        content.pack_start(provider_label, False, False, 0)
+
+        local_data = {"text": "", "copy": ""}
+        addr4 = run(["ip", "-j", "address", "show", "up"], timeout=2.5)
+        route4 = run(["ip", "-j", "route", "show", "default"], timeout=2.5)
+        route6 = run(["ip", "-6", "-j", "route", "show", "default"], timeout=2.5)
+        normalized = parse_ip_command_output(
+            addr4.stdout if addr4 and addr4.returncode == 0 else "[]",
+            route4.stdout if route4 and route4.returncode == 0 else "[]",
+            route6.stdout if route6 and route6.returncode == 0 else "[]",
+        )
+        lines = []
+        copy_lines = []
+        for iface in normalized["interfaces"]:
+            lines.append(f"{iface['name']} ({iface['state']}):")
+            for address in iface["addresses"]:
+                lines.append(f"  {address}")
+                copy_lines.append(address)
+        if not lines:
+            lines.append("Nie znaleziono aktywnych adresów IPv4/IPv6. Sprawdź polecenie `ip` i stan interfejsu.")
+        local_data["text"] = "\n".join(lines)
+        local_data["copy"] = "\n".join(copy_lines)
+        local_label.set_text(local_data["text"])
+        gateways = normalized["gateways"]
+        gateway_text = " · ".join(f"{item['family']}: {item['gateway']} przez {item['interface']}" for item in gateways) or "Brak domyślnej bramy"
+        gateway_label.set_text("Brama domyślna: " + gateway_text)
+        copy_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        copy_local = Gtk.Button(label="Kopiuj lokalne IP")
+        copy_local.set_sensitive(bool(local_data["copy"]))
+        copy_local.connect("clicked", lambda *_: self._copy_to_clipboard(local_data["copy"]))
+        copy_public = Gtk.Button(label="Kopiuj publiczne IP")
+        copy_public.set_sensitive(False)
+        copy_row.pack_start(copy_local, False, False, 0)
+        copy_row.pack_start(copy_public, False, False, 0)
+        content.pack_start(copy_row, False, False, 4)
+
+        def public_worker():
+            found = None
+            errors = []
+            endpoints = (
+                ("https://api.ipify.org?format=json", "json"),
+                ("https://ifconfig.co/json", "json"),
+                ("https://api64.ipify.org", "text"),
+            )
+            for url, mode in endpoints:
+                try:
+                    request = urllib.request.Request(url, headers={"User-Agent": f"VeyraShell/{VERSION}", "Accept": "application/json,text/plain"})
+                    with urllib.request.urlopen(request, timeout=4.5) as response:
+                        if response.status != 200:
+                            raise RuntimeError(f"HTTP {response.status}")
+                        body = response.read(4096).decode("utf-8", "replace").strip()
+                    if mode == "json":
+                        payload = json.loads(body)
+                        raw_ip = payload.get("ip", "") if isinstance(payload, dict) else ""
+                    else:
+                        raw_ip = body
+                    found = valid_ip_address(str(raw_ip), public=True)
+                    if found:
+                        break
+                    errors.append("Nieprawidłowy adres IP")
+                except Exception as exc:
+                    errors.append(str(exc)[:65])
+            GLib.idle_add(public_done, found, errors)
+
+        def public_done(found, errors):
+            if not dialog.get_visible():
+                return False
+            if found:
+                public_label.set_text("Publiczny adres IP: " + found)
+                provider_label.set_text("Adres publiczny potwierdzony przez serwis zewnętrzny. Lokalizacja IP pozostaje przybliżona.")
+                copy_public.set_sensitive(True)
+                copy_public.connect("clicked", lambda *_: self._copy_to_clipboard(found))
+            else:
+                public_label.set_text("Publiczny adres IP: niedostępny")
+                provider_label.set_text("Nie udało się pobrać publicznego IP. " + "; ".join(errors[:3]))
+            return False
+
+        threading.Thread(target=public_worker, daemon=True, name="VeyraPublicIP").start()
+        dialog.show_all()
+        dialog.run()
+        dialog.destroy()
+        return False
+
+    @staticmethod
+    def _copy_to_clipboard(text):
+        try:
+            clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            clipboard.set_text(str(text), -1)
+            clipboard.store()
+        except Exception:
+            pass
 
     def notify(self, message):
         run(["notify-send", APP_NAME, message])
@@ -5326,7 +5793,7 @@ class MacDockApp:
                 "update_auto_check": bool(update_auto.get_active()),
             })
             save_json(SETTINGS_FILE, self.settings)
-            wanted_interval = 5000 if self.settings.get("low_memory_mode", False) else 2500
+            wanted_interval = 12000 if self.settings.get("low_memory_mode", False) else 8000
             if wanted_interval != self.ui_refresh_interval:
                 if self.ui_refresh_source:
                     remove_glib_source(self.ui_refresh_source)

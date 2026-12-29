@@ -219,14 +219,16 @@ def main():
         ('class WorkspaceTransition', 'workspace transition'),
         ('class MinimizeAnimation', 'minimize bridge'),
         ('Gtk.Button(label="+")', 'workspace add control'),
-        ('Gtk.Button(label="⋯")', 'workspace options control'),
+        ('Gtk.MenuButton(label="⋯")', 'workspace options control'),
         ('def _delete_workspace(self, index)', 'workspace deletion handler'),
         ('len(spaces) <= 1', 'one-workspace minimum'),
         ('confirm_action(', 'destructive action confirmation'),
         ('change_workspace_count(len(spaces) - 1)', 'workspace deletion count update'),
         ('def handle_drag_drop(self, source, destination, after=False)', 'directional dock drag reorder'),
         ('def handle_task_drag_drop(self, source, destination, after=False)', 'top-bar task card drag routing'),
-        ('defer_source=True', 'click-safe task card drag threshold'),
+        ('setup_reorder_drag(\n                    button,\n                    self._task_key(win),\n                    self.handle_task_drag_drop,', 'native GTK task-card drag source'),
+        ('widget.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, targets, Gdk.DragAction.MOVE)', 'native GTK drag threshold'),
+        ('native_drag_begin', 'drag click suppression'),
         ('_veyra_drag_suppress_click', 'drag-end click suppression'),
         ('def finish_drag(target, *_args)', 'drag completion cleanup'),
         ('Gtk.drag_begin_with_coordinates(', 'threshold-based task-card drag start'),
@@ -248,6 +250,24 @@ def main():
     ]:
         require(main_src, fragment, label)
     assert 'nvidia-smi' not in main_src and 'gpu_busy_percent' not in main_src and 'self.gpu_box' not in main_src, 'GPU polling widget must stay removed from the dock'
+    require(main_src, 'def _tick_music(self):', 'MPRIS metadata poll')
+    require(main_src, 'def _update_music_progress(self):', 'MPRIS progress timer')
+    require(main_src, 'def _music_seek_commit(self, _scale, _event):', 'MPRIS seek commit')
+    require(main_src, 'self._music_progress_source = GLib.timeout_add_seconds(1, self._update_music_progress)', 'one-second music progress display')
+    require(main_src, 'playerctl", "--player", str(self.music_state["player"]), "position"', 'MPRIS seek command')
+    require(main_src, 'loop Playlist', 'MPRIS repeat playlist control')
+    require(main_src, 'def show_network_info(self, *_args):', 'local and public IP diagnostics')
+    require(main_src, 'parse_ip_command_output(', 'normalized address and gateway parsing')
+    require(main_src, 'parse_geolocation_payload(provider_name, raw_geo)', 'provider-fallback weather geolocation')
+    require(main_src, 'if not self.settings.get("weather_v0123_migrated"):', 'one-time weather enablement and stale geolocation migration')
+    require(main_src, 'if "prefer-light" in scheme:', 'explicit system light-mode preference')
+    require(main_src, 'GLib.timeout_add(350, lambda: (setattr(target, "_veyra_drag_suppress_click", False), False)[1])', 'native drag click suppression')
+    require(main_src, 'task_wrap.pack_start(overflow, False, False, 0)', 'per-window overflow menu as sibling to task button')
+    require(main_src, 'menu_popup(menu, self, event)', 'dock context menu pointer anchoring')
+    require(main_src, 'if getattr(self.app, "_fullscreen_suppressed", False):\n            return True', 'skip music polling while fullscreen game is active')
+    require(main_src, 'or self._music_seek_pending:', 'do not overwrite the user seek position while dragging')
+    require(main_src, 'def _clicked(self, *_args):\n        if getattr(self, "_veyra_drag_suppress_click", False):', 'prevent dock click after a drag')
+    require(main_src, 'self._music_progress_source', 'music progress source cleanup')
     require(main_src, "def _current_windows(self):", 'top-bar task window discovery')
     require(main_src, "def _task_workspace_number(win):", 'top-bar workspace marker')
     require(main_src, 'topbar-empty-tasks', 'visible empty state for task cards')
@@ -293,7 +313,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.2'
+    assert updater.APP_VERSION == '0.12.3'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -306,7 +326,33 @@ def main():
     assert current and current['status'] == 'playing' and current['title'] == 'Song A'
     assert widgets.parse_playerctl_output('') is None
     assert widgets.compact_track_label(current, 12).endswith('…')
+    timed = widgets.parse_playerctl_output('Playing\tLong Song\tArtist\tspotify\t210000000')
+    assert timed and timed['duration_seconds'] == 210.0
+    assert widgets.format_media_time(65) == '1:05'
+    assert widgets.format_media_time(3661) == '1:01:01'
+    geo = widgets.parse_geolocation_payload('ipwho', {
+        'success': True, 'ip': '203.0.113.8', 'latitude': 52.23, 'longitude': 21.01,
+        'city': 'Warszawa', 'region': 'Mazowieckie', 'country': 'Poland'
+    })
+    assert geo and geo['location'] == 'Warszawa, Mazowieckie' and geo['provider'] == 'ipwho'
+    assert widgets.parse_geolocation_payload('ipinfo', {'loc': '91,181'}) is None
+    address_payload = json.dumps([
+        {'ifname': 'lo', 'operstate': 'UNKNOWN', 'addr_info': [{'local': '127.0.0.1', 'prefixlen': 8}]},
+        {'ifname': 'enp3s0', 'operstate': 'UP', 'addr_info': [
+            {'local': '192.168.1.42', 'prefixlen': 24},
+            {'local': 'fe80::1', 'prefixlen': 64},
+            {'local': '169.254.1.2', 'prefixlen': 16},
+        ]},
+    ])
+    routes4 = json.dumps([{'dst': 'default', 'gateway': '192.168.1.1', 'dev': 'enp3s0'}])
+    routes6 = json.dumps([{'dst': 'default', 'gateway': 'fe80::1', 'dev': 'enp3s0'}])
+    network = widgets.parse_ip_command_output(address_payload, routes4, routes6)
+    assert network['interfaces'] == [{'name': 'enp3s0', 'state': 'UP', 'addresses': ['192.168.1.42/24']}]
+    assert network['gateways'][0]['gateway'] == '192.168.1.1'
+    assert widgets.valid_ip_address('8.8.8.8', public=True) == '8.8.8.8'
+    assert widgets.valid_ip_address('192.168.1.1', public=True) is None
     assert 'VERSION' in updater.MANAGED_FILES
+    assert 'desktopctl.py' in updater.MANAGED_FILES, 'updater must ship the desktop selection bugfix'
     assert 'veyra_widgets.py' in updater.MANAGED_FILES
     assert 'veyra_wayland_shell.py' in updater.MANAGED_FILES
     assert 'veyra-session' not in updater.MANAGED_FILES, 'legacy 0.9.x updater transfers session helpers through assets/'
@@ -557,7 +603,7 @@ def main():
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.2'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.3'
     for key in ('sun', 'partly', 'cloud', 'fog', 'drizzle', 'rain', 'snow', 'thunder', 'night'):
         assert (ROOT / 'assets/weather' / f'{key}.svg').is_file(), f'Missing weather icon {key}'
 

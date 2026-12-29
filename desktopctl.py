@@ -25,7 +25,7 @@ GTK_SELECTION_CSS = """
 rubberband, .rubberband {
   background-color: rgba(99, 161, 255, 0.22);
   border: 1px solid rgba(115, 177, 255, 0.92);
-  border-radius: 9px;
+  border-radius: 3px;
 }
 /* Veyra Shell selection style: end */
 """
