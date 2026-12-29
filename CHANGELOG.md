@@ -1,6 +1,21 @@
+## 0.12.8 — Wider classic dock (horizontal only)
+
+- Widened the existing Xorg dock from a 680 px cap to 760 px (about 12% wider on larger displays).
+- Increased the default width ratio to 70% while allowing up to 78% on smaller displays.
+- Kept the dock height, bottom anchoring, vertical spacing, icon sizes, visual style and music layout unchanged.
+- Added a one-time settings migration so existing users receive the wider dock without losing other preferences.
+- Updated regression tests to verify the two width calculations and unchanged dock-height formula.
+
+## 0.12.7 — Higher anchored dock and settings-write hardening
+
+- Raised the entire classic dock further: the dock surface remains flush with the bottom screen edge while the taller window grows upward; the content row receives a matching inner lift. Width, one-row music control, icon spacing and classic styling remain unchanged.
+- Replaced fixed `.json.tmp` staging files in Veyra Forge and Veyra Wallpaper with unique same-directory temporary files, flush/fsync and atomic replacement. This prevents those companion apps from colliding while writing the shared settings file.
+- Kept verified 0.12.6 fixes: Live Scene pauses while a fullscreen game is active, cursor theme changes run off the GTK main thread, launch feedback is a single subtle hop, and top-bar polling sources are removed during shutdown.
+- Corrected stale regression assertions that still expected the pre-0.12.6 dock geometry; expanded checks for dock anchoring, settings writes, fullscreen wallpaper pause and timer cleanup.
+
 ## 0.12.6 — Subtle dock lift, edge-anchored
 
-- Raised the complete compact dock subtly by increasing its height baseline by 4 px. The dock window remains bottom-anchored to the monitor, so it grows upward without creating a gap beneath it or changing its width, icon spacing, music control layout, or theme.
+- Raised the complete compact dock by increasing its scaled height baseline from 43 px to 52 px. The dock window remains bottom-anchored to the monitor, so it grows upward without creating a gap beneath it or changing its width, icon spacing, music control layout, or theme.
 - Added regression assertions for the new height and the unchanged bottom-edge positioning/auto-hide geometry.
 
 ## 0.12.5 — Classic dock restoration and transparent Veyra Terminal

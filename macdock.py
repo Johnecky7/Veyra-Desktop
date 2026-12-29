@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.12.6 — subtle dock lift for classic Xorg."""
+"""Veyra Desktop 0.12.8 — wider classic dock, unchanged height."""
 from __future__ import annotations
 
 import json
@@ -17,6 +17,7 @@ import urllib.request
 import shutil
 import importlib.util
 import faulthandler
+import tempfile
 from urllib.parse import urlencode
 from pathlib import Path
 from typing import Any
@@ -103,7 +104,7 @@ DEFAULT_LAUNCHERS = [
 DEFAULT_SETTINGS = {
     "theme": "system", "reduced_motion": False, "animation_ms": 260,
     "dock_hide_delay_ms": 520, "dock_auto_hide": True, "show_clock": True,
-    "dock_icon_size": 24, "dock_width_ratio": 0.60,
+    "dock_icon_size": 24, "dock_width_ratio": 0.70,
     "topbar_scale": 84, "dock_scale": 82,
     "topbar_order": [], "panel_style": "liquid", "rainbow_animate": False,
     "panel_custom_color": "#6587bd", "show_workspace_switcher": True,
@@ -442,7 +443,7 @@ def launch_detached(command: list[str]) -> bool:
 def run(command: list[str], timeout: float = 1.5) -> subprocess.CompletedProcess[str] | None:
     try:
         return subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
-    except (FileNotFoundError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired):
         return None
 
 
@@ -458,10 +459,28 @@ def load_json(path: Path, default: Any) -> Any:
 
 
 def save_json(path: Path, data: Any) -> None:
+    """Atomically save JSON using a unique same-directory temporary file.
+
+    Forge, Wallpaper and the shell share settings.json. A fixed `.tmp` name
+    allowed two processes to overwrite each other's staging file. Unique temp
+    names plus fsync keep readers from seeing a truncated JSON document.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    temp.replace(path)
+    fd, temp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    temp_path = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_path, path)
+    except Exception:
+        try:
+            temp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def system_prefers_dark() -> bool:
@@ -2183,7 +2202,7 @@ class MacDockWindow(Gtk.Window):
         self.anim_started = 0.0
         self.drag_last = 0.0
         self._build()
-        max_width = min(680, int(app.monitor.width * min(.72, float(app.settings.get("dock_width_ratio", .60)))))
+        max_width = min(760, int(app.monitor.width * min(.78, float(app.settings.get("dock_width_ratio", .70)))))
         self.dock_width = max_width
         self.dock_height = self.app.dock_height()
         self.set_default_size(max_width, self.dock_height)
@@ -2206,7 +2225,10 @@ class MacDockWindow(Gtk.Window):
         shell.connect("leave-notify-event", self._pointer_leave)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         row.set_valign(Gtk.Align.CENTER)
-        row.set_margin_bottom(2)
+        # Lift the complete content row without moving the dock away from the
+        # screen edge. The window itself stays bottom-anchored; this inner
+        # bottom inset raises icons, workspace controls, music and clock together.
+        row.set_margin_bottom(12)
         shell.add(row)
         self.utility_buttons = []
         self.dividers = []
@@ -2545,7 +2567,7 @@ class MacDockWindow(Gtk.Window):
 
     def apply_scale(self):
         self.dock_height = self.app.dock_height()
-        max_width = min(680, int(self.app.monitor.width * min(.72, float(self.app.settings.get("dock_width_ratio", .60)))))
+        max_width = min(760, int(self.app.monitor.width * min(.78, float(self.app.settings.get("dock_width_ratio", .70)))))
         self.dock_width = max_width
         self.set_size_request(max_width, self.dock_height)
         self.resize(max_width, self.dock_height)
@@ -3817,7 +3839,7 @@ class LaunchPointerAnimation(Gtk.Window):
             self.stop()
             return False
         elapsed = time.monotonic() - self._started
-        duration = 0.78
+        duration = 0.68
         progress = min(1.0, elapsed / duration)
         try:
             display = Gdk.Display.get_default()
@@ -3827,9 +3849,13 @@ class LaunchPointerAnimation(Gtk.Window):
                 self.stop()
                 return False
             _screen, x, y = pointer.get_position()
-            bounce = abs(math.sin(progress * math.pi * 3.0)) * (11.0 * (1.0 - progress * .45))
-            self.move(int(x + 10), int(y - 26 - bounce))
-            self.set_opacity(max(0.0, 1.0 - max(0.0, (progress - .70) / .30)))
+            # One quiet lift, a short hold at the top, then fade. The old
+            # three-cycle sine bounced repeatedly and looked noisy beside the dock.
+            hop_progress = min(1.0, progress / .40)
+            lift = 7.0 * (1.0 - pow(1.0 - hop_progress, 3.0))
+            self.move(int(x + 10), int(y - 26 - lift))
+            fade_progress = max(0.0, (progress - .78) / .22)
+            self.set_opacity(max(0.0, 1.0 - fade_progress))
         except Exception:
             self.stop()
             return False
@@ -3896,6 +3922,11 @@ class MacDockApp:
         if not self.settings.get("dock_layout_v0125_restored"):
             self.settings["dock_width_ratio"] = 0.60
             self.settings["dock_layout_v0125_restored"] = True
+        # 0.12.8: widen the classic dock horizontally only. Keep its height,
+        # vertical anchor, icon sizes and vertical spacing unchanged.
+        if not self.settings.get("dock_width_v0128_migrated"):
+            self.settings["dock_width_ratio"] = 0.70
+            self.settings["dock_width_v0128_migrated"] = True
         self.settings.setdefault("music_widget_enabled", True)
         self.settings.setdefault("launch_animation", True)
         self.settings["gpu_monitor_enabled"] = False
@@ -3959,18 +3990,10 @@ class MacDockApp:
         self.settings["dock_icon_size"] = int(max(18, min(36, self.settings.get("dock_icon_size", 25))))
         if self.settings.get("icon_theme") not in ("system", "Papirus", "Veyra"):
             self.settings["icon_theme"] = "system"
-        cursorctl_path = DATA_DIR / "cursorctl.py"
-        if cursorctl_path.is_file() and self.settings.get("cursor_theme") in ("Veyra-Obsidian", "Veyra-Pearl"):
-            try:
-                cursor_result = subprocess.run(
-                    [sys.executable, str(cursorctl_path), "apply", self.settings["cursor_theme"], str(self.settings.get("cursor_size", 24))],
-                    capture_output=True, text=True, timeout=6, check=False,
-                )
-                if cursor_result.returncode != 0:
-                    print("Veyra: pozostawiam kursor systemowy; motyw własny nie jest dostępny.", file=sys.stderr)
-                    self.settings["cursor_theme"] = "system"
-            except (OSError, subprocess.TimeoutExpired):
-                self.settings["cursor_theme"] = "system"
+        # Cursor theme commands are started asynchronously after GTK objects
+        # exist; never block shell startup on xfconf/gsettings subprocesses.
+        self._cursor_apply_running = False
+        self._cursor_apply_pending = False
         self.apply_icon_theme()
         save_json(LAUNCHERS_FILE, self.launchers)
         save_json(SETTINGS_FILE, self.settings)
@@ -4004,6 +4027,7 @@ class MacDockApp:
         # fullscreen games. Watch the focused Wnck window and unmap the shell UI
         # while a real fullscreen client is active.
         self._shutdown_started = False
+        self._apply_cursor_settings_async()
         self._fullscreen_suppressed = False
         self._fullscreen_candidate = None
         self._fullscreen_candidate_since = 0.0
@@ -4056,10 +4080,10 @@ class MacDockApp:
         return max(30, min(42, round(38 * self.topbar_scale_factor())))
 
     def dock_height(self) -> int:
-        # Lift the complete dock subtly without detaching it from the screen edge:
-        # _measure_and_position() anchors the window's bottom edge to the monitor,
-        # so the extra 4 px grow upward and the content row shifts up with it.
-        return max(33, min(46, round(43 * self.dock_scale_factor())))
+        # Lift the complete classic dock by increasing its anchored window height.
+        # _measure_and_position() keeps the lower edge flush with the screen, so
+        # the extra 9 px at the default scale grows upward, not away from the edge.
+        return max(40, min(64, round(62 * self.dock_scale_factor())))
 
     def _sync_rainbow_animation(self):
         enabled = self.settings.get("panel_style") == "rainbow" and bool(self.settings.get("rainbow_animate")) and not self.settings.get("reduced_motion")
@@ -4321,6 +4345,46 @@ class MacDockApp:
         elif command == "open-forge":
             launch_detached([str(Path.home() / ".local" / "bin" / "veyra-forge")])
 
+    def _apply_cursor_settings_async(self):
+        """Apply the selected cursor theme off the GTK main thread."""
+        if getattr(self, "_shutdown_started", False):
+            return False
+        cursorctl = DATA_DIR / "cursorctl.py"
+        if not cursorctl.is_file():
+            return False
+        if getattr(self, "_cursor_apply_running", False):
+            self._cursor_apply_pending = True
+            return False
+        self._cursor_apply_running = True
+        theme = str(self.settings.get("cursor_theme", "system"))
+        size = str(self.settings.get("cursor_size", 24))
+
+        def worker():
+            result_code = 1
+            error_text = ""
+            try:
+                result = subprocess.run(
+                    [sys.executable, str(cursorctl), "apply", theme, size],
+                    capture_output=True, text=True, timeout=6, check=False,
+                )
+                result_code = result.returncode
+                error_text = (result.stderr or result.stdout or "").strip()[:300]
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                error_text = str(exc)[:300]
+            GLib.idle_add(self._cursor_apply_finished, theme, result_code, error_text)
+
+        threading.Thread(target=worker, daemon=True, name="VeyraCursorApply").start()
+        return False
+
+    def _cursor_apply_finished(self, theme, result_code, error_text=""):
+        self._cursor_apply_running = False
+        if result_code != 0 and not getattr(self, "_shutdown_started", False):
+            print(f"Veyra: nie udało się zastosować kursora {theme}: {error_text or 'błąd helpera'}", file=sys.stderr)
+        if self._cursor_apply_pending and not getattr(self, "_shutdown_started", False):
+            self._cursor_apply_pending = False
+            self._apply_cursor_settings_async()
+        return False
+
     def reload_settings(self):
         loaded = load_json(SETTINGS_FILE, DEFAULT_SETTINGS)
         if isinstance(loaded, dict):
@@ -4340,9 +4404,7 @@ class MacDockApp:
         self._sync_rainbow_animation()
         self.apply_icon_theme()
         self.apply_panel_scale()
-        cursorctl = DATA_DIR / "cursorctl.py"
-        if cursorctl.exists():
-            subprocess.run([sys.executable, str(cursorctl), "apply", self.settings.get("cursor_theme", "system"), str(self.settings.get("cursor_size", 24))], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        self._apply_cursor_settings_async()
         self.topbar._apply_weather_mode()
         self.dock._apply_music_visibility()
         self.dock._tick_music()
@@ -4381,6 +4443,11 @@ class MacDockApp:
         if not self.settings.get("wallpaper_enabled", True) or mode not in ("ambient", "video") or len(playlist) < 2:
             self.wallpaper_source = None
             return False
+        if getattr(self, "_fullscreen_suppressed", False):
+            # Ambient/video wallpaper updates can trigger compositor uploads and
+            # frame pacing spikes. Keep the playlist timer but pause its work
+            # until the fullscreen application exits.
+            return True
         if self._wallpaper_fetching or getattr(self, "_shutdown_started", False):
             return True
         self._wallpaper_fetching = True
@@ -4581,7 +4648,7 @@ class MacDockApp:
             window = getattr(self, window_name, None)
             if window is None:
                 continue
-            for source_attr in ("frame_source", "commit_timer", "hide_timer", "_marker_refresh_source", "_animation_source", "_music_source", "_music_progress_source", "clock_source", "_refresh_source", "_active_process_source"):
+            for source_attr in ("frame_source", "commit_timer", "hide_timer", "_marker_refresh_source", "_animation_source", "_music_source", "_music_progress_source", "clock_source", "_refresh_source", "_active_process_source", "_task_poll_source"):
                 source_id = getattr(window, source_attr, None)
                 if source_id:
                     remove_glib_source(source_id)
@@ -5812,9 +5879,7 @@ class MacDockApp:
                     remove_glib_source(self.ui_refresh_source)
                 self.ui_refresh_interval = wanted_interval
                 self.ui_refresh_source = GLib.timeout_add(self.ui_refresh_interval, self.refresh_ui)
-            cursorctl = DATA_DIR / "cursorctl.py"
-            if cursorctl.exists():
-                subprocess.run([sys.executable, str(cursorctl), "apply", self.settings.get("cursor_theme", "system"), str(self.settings.get("cursor_size", 24))], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            self._apply_cursor_settings_async()
             if self.settings["theme"] != self._theme_choice:
                 self._theme_choice = self.settings["theme"]
                 self.theme = detect_theme(self.settings)

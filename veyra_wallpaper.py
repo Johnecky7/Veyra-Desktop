@@ -6,7 +6,7 @@ xfconf wallpaper paths; video files are sampled to a low-rate frame sequence
 rather than creating a fullscreen overlay that could block desktop clicks.
 """
 from __future__ import annotations
-import json, os, shutil, subprocess, sys, threading, time, socket, hashlib
+import json, os, shutil, subprocess, sys, threading, time, socket, hashlib, tempfile
 from pathlib import Path
 import gi
 
@@ -35,10 +35,23 @@ def load_settings():
 
 
 def save_settings(data):
+    """Atomically write shared settings using a unique staging file."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    temp = SETTINGS_FILE.with_suffix('.json.tmp')
-    temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    os.replace(temp, SETTINGS_FILE)
+    fd, temp_name = tempfile.mkstemp(prefix='.settings.', suffix='.tmp', dir=str(CONFIG_DIR))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write('\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, SETTINGS_FILE)
+    except Exception:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     try:
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
         sock.settimeout(.2)

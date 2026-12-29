@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -84,10 +85,23 @@ def load_settings() -> dict[str, Any]:
 
 
 def save_settings(value: dict[str, Any]) -> None:
+    """Atomically write shared settings without colliding with other Veyra apps."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    temp = SETTINGS_FILE.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(temp, SETTINGS_FILE)
+    fd, temp_name = tempfile.mkstemp(prefix=".settings.", suffix=".tmp", dir=str(CONFIG_DIR))
+    temp = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(value, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, SETTINGS_FILE)
+    except Exception:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def send_reload() -> None:
