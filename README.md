@@ -1,18 +1,22 @@
-## 0.12.8
+## 0.12.9
 
-The classic Xorg dock is slightly wider horizontally; its height, bottom alignment and original appearance are unchanged.
+The classic Xorg dock content is lowered slightly within the same bottom-anchored dock window. The workspace switcher sits closer to the screen edge; width, window height and styling are unchanged.
 
-# Veyra Desktop 0.12.8 — Xorg maintenance release
+# Veyra Desktop 0.12.9 — Xorg maintenance release
 
 ## 0.12.7 dock adjustment
 
 The full compact dock is raised further as one unit. At the default scale, the dock surface is about 55 px tall; its bottom edge remains anchored flush to the screen edge, so the extra height grows upward. The content row is also raised inside the dock. Width, spacing, classic one-row music controls and styling are unchanged.
 
-Veyra Desktop 0.12.8 refines the established Xorg/X11 shell. It keeps the existing XFCE session services and does not change the login session. This release restores the compact Xorg dock design, keeps weather in the top bar, and makes Veyra Terminal transparent while retaining the subtle icon lift and crash diagnostics.
+Veyra Desktop 0.12.9 refines the established Xorg/X11 shell. It keeps the existing XFCE session services and does not change the login session. This release restores the compact Xorg dock design, keeps weather in the top bar, and makes Veyra Terminal transparent while retaining the subtle icon lift and crash diagnostics.
+
+## What's changed in 0.12.9
+
+- Lowered all dock contents by 8 px inside the existing bottom-anchored dock window. Workspace controls, icons, music and clock move together; the dock itself remains flush with the monitor edge. No width, height, icon-size or style changes.
 
 ## Existing Xorg users — update through Veyra Update Center
 
-For an existing Xorg installation, open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.8. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
+For an existing Xorg installation, open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.9. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
 
 Do **not** run `install.sh` from this archive for this Xorg maintenance update. The included root installer belongs to the experimental 0.12.0 Wayland preview and registers a separate labwc session.
 

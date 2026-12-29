@@ -329,7 +329,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.8'
+    assert updater.APP_VERSION == '0.12.9'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -619,10 +619,10 @@ def main():
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.8'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.9'
 
-    # 0.12.8 widens the classic dock horizontally without changing its height.
-    # Its bottom edge must remain flush with the monitor, with the content row lifted.
+    # 0.12.9 lowers the dock content row slightly while keeping the window edge anchored.
+    # Width and height remain unchanged; all dock controls move together.
     shell_source = (ROOT / 'macdock.py').read_text(encoding='utf-8')
     assert '"dock_width_ratio": 0.70' in shell_source
     assert shell_source.count('max_width = min(760') == 2
@@ -634,7 +634,7 @@ def main():
     assert 'dock_width_v0128_migrated' in shell_source
     require(shell_source, 'self.visible_y = self.app.monitor.y + self.app.monitor.height - height', 'dock bottom edge remains flush with monitor')
     require(shell_source, 'self.hidden_y = self.app.monitor.y + self.app.monitor.height - 2', 'dock auto-hide edge remains unchanged')
-    require(shell_source, 'row.set_margin_bottom(12)', 'whole dock content row lifted inside anchored shell')
+    require(shell_source, 'row.set_margin_bottom(4)', 'whole dock content row lowered near the bottom edge inside anchored shell')
     require(shell_source, 'if getattr(self, "_fullscreen_suppressed", False):\n            # Ambient/video wallpaper updates can trigger compositor uploads', 'Live Scene pauses during fullscreen games')
     require(shell_source, 'def _apply_cursor_settings_async(self):', 'cursor theme changes do not block GTK')
     require(shell_source, 'self._task_poll_source', 'top-bar poll timer tracked for cleanup')

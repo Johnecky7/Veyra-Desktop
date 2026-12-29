@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.12.8 — wider classic dock, unchanged height."""
+"""Veyra Desktop 0.12.9 — dock content lowered slightly within bottom-anchored shell."""
 from __future__ import annotations
 
 import json
@@ -2225,10 +2225,10 @@ class MacDockWindow(Gtk.Window):
         shell.connect("leave-notify-event", self._pointer_leave)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         row.set_valign(Gtk.Align.CENTER)
-        # Lift the complete content row without moving the dock away from the
-        # screen edge. The window itself stays bottom-anchored; this inner
-        # bottom inset raises icons, workspace controls, music and clock together.
-        row.set_margin_bottom(12)
+        # 0.12.9: lower the complete content row by reducing the inner bottom
+        # inset. The dock window itself remains bottom-anchored; workspace
+        # controls now sit closer to the screen edge without a gap below the dock.
+        row.set_margin_bottom(4)
         shell.add(row)
         self.utility_buttons = []
         self.dividers = []

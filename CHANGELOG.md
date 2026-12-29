@@ -1,3 +1,9 @@
+## 0.12.9 — Slightly lower dock content
+
+- Lowered the entire classic dock content row by reducing its inner bottom inset from 12 px to 4 px. This moves the workspace switcher, app icons, music controls and clock down together so the workspace controls sit closer to the bottom edge.
+- Kept the dock window bottom-anchored, so its lower edge remains flush with the screen and no gap appears beneath it. Width, window height, icon sizes, spacing, music layout and styling are unchanged.
+- Added a regression assertion for the lower content-row inset and unchanged bottom-edge geometry.
+
 ## 0.12.8 — Wider classic dock (horizontal only)
 
 - Widened the existing Xorg dock from a 680 px cap to 760 px (about 12% wider on larger displays).
