@@ -3392,10 +3392,14 @@ class MinimizeAnimation:
 
 
 class LaunchPointerAnimation(Gtk.Window):
-    """A short, click-through app-icon bounce next to the pointer on launch."""
+    """A tiny, transparent, click-through app-icon hop beside the X11 pointer."""
+    ICON_SIZE = 18  # Smaller than the usual 24 px cursor.
+    WINDOW_SIZE = 22
+
     def __init__(self, app):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.app = app
+        self.set_name("veyra-launch-feedback")
         self.set_title("Veyra Launch Feedback")
         self.set_decorated(False)
         self.set_resizable(False)
@@ -3406,19 +3410,57 @@ class LaunchPointerAnimation(Gtk.Window):
         self.set_accept_focus(False)
         self.set_focus_on_map(False)
         self.set_app_paintable(True)
-        visual = self.get_screen().get_rgba_visual()
-        if visual:
+
+        # An RGBA visual plus a transparent CSS style leaves only the icon visible.
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual() if screen else None
+        if visual is not None:
             self.set_visual(visual)
-        shell = Gtk.EventBox()
-        shell.set_name("launch-feedback")
-        shell.set_visible_window(True)
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+            window#veyra-launch-feedback,
+            window#veyra-launch-feedback.background {
+                background-color: transparent;
+                background-image: none;
+                border-width: 0;
+                box-shadow: none;
+            }
+            window#veyra-launch-feedback image {
+                background-color: transparent;
+                background-image: none;
+                padding: 0;
+            }
+        """)
+        if screen is not None:
+            Gtk.StyleContext.add_provider_for_screen(
+                screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
+            )
+        self._css_provider = css
+
+        # Keep the image directly on the RGBA toplevel so no themed tile is painted.
         self.image = Gtk.Image()
-        self.image.set_pixel_size(36)
-        shell.add(self.image)
-        self.add(shell)
-        self.set_default_size(54, 54)
+        self.image.set_pixel_size(self.ICON_SIZE)
+        self.image.set_halign(Gtk.Align.CENTER)
+        self.image.set_valign(Gtk.Align.CENTER)
+        self.add(self.image)
+        self.set_default_size(self.WINDOW_SIZE, self.WINDOW_SIZE)
+        self.set_size_request(self.WINDOW_SIZE, self.WINDOW_SIZE)
         self._source = None
         self._started = 0.0
+
+    @classmethod
+    def _small_pixbuf(cls, pixbuf):
+        """Scale an icon down while preserving its alpha channel and aspect ratio."""
+        if pixbuf is None:
+            return None
+        width, height = pixbuf.get_width(), pixbuf.get_height()
+        largest = max(width, height)
+        if largest <= cls.ICON_SIZE:
+            return pixbuf
+        scale = cls.ICON_SIZE / float(largest)
+        target_width = max(1, int(round(width * scale)))
+        target_height = max(1, int(round(height * scale)))
+        return pixbuf.scale_simple(target_width, target_height, GdkPixbuf.InterpType.BILINEAR)
 
     def play(self, icon_name="application-x-executable"):
         if (not self.app.settings.get("launch_animation", True)
@@ -3428,14 +3470,16 @@ class LaunchPointerAnimation(Gtk.Window):
             return
         self.stop()
         if isinstance(icon_name, str):
-            pixbuf = icon_pixbuf(icon_name or "application-x-executable", 48)
+            pixbuf = icon_pixbuf(icon_name or "application-x-executable", 32)
         else:
-            pixbuf = app_icon_pixbuf(icon_name, 48)
+            pixbuf = app_icon_pixbuf(icon_name, 32)
+        pixbuf = self._small_pixbuf(pixbuf)
         if pixbuf is not None:
             self.image.set_from_pixbuf(pixbuf)
         else:
-            self.image.set_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
-        self.set_opacity(0.96)
+            self.image.set_from_icon_name("application-x-executable", Gtk.IconSize.MENU)
+
+        self.set_opacity(1.0)
         try:
             display = Gdk.Display.get_default()
             seat = display.get_default_seat() if display else None
@@ -3443,7 +3487,8 @@ class LaunchPointerAnimation(Gtk.Window):
             if pointer is None:
                 return
             _screen, x, y = pointer.get_position()
-            self.move(int(x + 18), int(y - 66))
+            # Keep the 18 px glyph close to, but not on top of, the cursor hotspot.
+            self.move(int(x + 10), int(y - 26))
             self.show_all()
             window = self.get_window()
             if window is None or not hasattr(window, "set_pass_through"):
@@ -3461,7 +3506,7 @@ class LaunchPointerAnimation(Gtk.Window):
             self.stop()
             return False
         elapsed = time.monotonic() - self._started
-        duration = 0.78
+        duration = 0.68
         progress = min(1.0, elapsed / duration)
         try:
             display = Gdk.Display.get_default()
@@ -3471,9 +3516,9 @@ class LaunchPointerAnimation(Gtk.Window):
                 self.stop()
                 return False
             _screen, x, y = pointer.get_position()
-            bounce = abs(math.sin(progress * math.pi * 3.2)) * (18.0 * (1.0 - progress * .45))
-            self.move(int(x + 18), int(y - 66 - bounce))
-            self.set_opacity(max(0.0, .96 * (1.0 - max(0.0, (progress - .68) / .32))))
+            bounce = abs(math.sin(progress * math.pi * 3.0)) * (9.0 * (1.0 - progress * .45))
+            self.move(int(x + 10), int(y - 26 - bounce))
+            self.set_opacity(max(0.0, 1.0 - max(0.0, (progress - .70) / .30)))
         except Exception:
             self.stop()
             return False

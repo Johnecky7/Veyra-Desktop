@@ -41,7 +41,7 @@ EOF
     return 42
   elif command -v apt-get >/dev/null 2>&1; then
     sudo apt-get update
-    sudo apt-get install -y labwc swaybg wofi mako alacritty libgtk-3-0 python3-gi python3-cairo \
+    sudo apt-get install -y labwc swaybg wofi mako-notifier alacritty libgtk-3-0 python3-gi python3-cairo \
       gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 playerctl xdg-utils xdg-desktop-portal xdg-desktop-portal-wlr
   elif command -v dnf >/dev/null 2>&1; then
     sudo dnf install -y labwc swaybg wofi mako alacritty gtk3 gtk-layer-shell python3-gobject \
@@ -53,7 +53,7 @@ EOF
     sudo zypper --non-interactive install labwc swaybg wofi mako alacritty gtk3 libgtk-layer-shell0 \
       typelib-1_0-GtkLayerShell-0_1 python3-gobject python3-cairo playerctl xdg-utils xdg-desktop-portal
   else
-    fail "Nie rozpoznano apt, dnf, pacman ani zypper. Zainstaluj ręcznie labwc, GTK3, PyGObject, GTK Layer Shell, swaybg, wofi, mako i playerctl."
+    fail "Nie rozpoznano apt, dnf, pacman ani zypper. Zainstaluj ręcznie labwc, GTK3, PyGObject, GTK Layer Shell, swaybg, wofi, mako (Debian/Ubuntu: mako-notifier) i playerctl."
   fi
 }
 
@@ -123,3 +123,15 @@ printf 'Wyloguj się i na ekranie logowania wybierz: Veyra Desktop (Wayland).\n'
 printf 'Kompozytor: labwc. Powłoka: natywne powierzchnie Wayland / GTK Layer Shell.\n'
 printf 'X11 nie jest wymagany przez sesję Veyra. XWayland nie jest instalowany przez ten skrypt.\n'
 printf 'Aktualizacje powłoki pojawią się w przycisku „Aktualizuj” na górnym pasku.\n'
+
+# When installing a hotfix from inside the Veyra Wayland session, restart only
+# the shell client so the newly installed panel/dock code is loaded immediately.
+if [[ "${XDG_SESSION_TYPE:-}" == "wayland" && -n "${WAYLAND_DISPLAY:-}" ]]; then
+  pkill -TERM -f '[v]eyra_wayland_shell.py' 2>/dev/null || true
+  for _ in {1..20}; do
+    pgrep -f '[v]eyra_wayland_shell.py' >/dev/null 2>&1 || break
+    sleep 0.1
+  done
+  nohup "$BIN_DIR/veyra-wayland-shell" >>"$HOME/.cache/veyra-wayland-shell.log" 2>&1 </dev/null &
+  printf 'Ponownie uruchomiono powłokę Wayland z nowymi plikami.\n'
+fi

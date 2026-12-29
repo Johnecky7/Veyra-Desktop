@@ -158,6 +158,10 @@ def main():
 
     # The Wayland shell is a separate GTK Layer Shell client and does not import X11/libwnck.
     wayland_src = (ROOT / 'veyra_wayland_shell.py').read_text(encoding='utf-8')
+    require(wayland_src, 'Gtk.ApplicationWindow(application=self)', 'application-owned Wayland layer windows')
+    require((ROOT / 'install.sh').read_text(encoding='utf-8'), 'Ponownie uruchomiono powłokę Wayland', 'hotfix restarts running Wayland shell')
+    assert 'Gtk.Window(type=Gtk.WindowType.TOPLEVEL)' not in wayland_src, 'Layer windows must be tracked by Gtk.Application'
+    assert 'font-weight: 650' not in wayland_src and 'max-width:' not in wayland_src, 'GTK 3 CSS must not use unsupported properties/values'
     for fragment, label in [
         ('gi.require_version("GtkLayerShell", "0.1")', 'GTK Layer Shell binding'),
         ('GtkLayerShell.init_for_window(window)', 'native Wayland layer surface'),
@@ -178,6 +182,18 @@ def main():
     assert 'import Wnck' not in wayland_src and 'xprop' not in wayland_src, 'Wayland shell must not depend on X11/libwnck'
 
     main_src = (ROOT / 'macdock.py').read_text(encoding='utf-8')
+    launch_src = main_src.split('class LaunchPointerAnimation(Gtk.Window):', 1)[1].split('\n\nclass MacDockApp:', 1)[0]
+    for fragment, label in [
+        ('self.set_name("veyra-launch-feedback")', 'unique launch-animation window style'),
+        ('background-color: transparent', 'transparent launch-animation surface'),
+        ('ICON_SIZE = 18', 'launch icon smaller than a 24 px cursor'),
+        ('WINDOW_SIZE = 22', 'compact launch-animation window'),
+        ('self._small_pixbuf(pixbuf)', 'downscaled application icon with alpha'),
+        ('window.set_pass_through(True)', 'click-through launch-animation window'),
+    ]:
+        require(launch_src, fragment, label)
+    assert 'Gtk.EventBox(' not in launch_src, 'Launch feedback must not create an opaque container background'
+    assert 'self.image.set_pixel_size(36)' not in launch_src, 'Launch glyph must stay smaller than the cursor'
     for fragment, label in [
         ('VERSION = APP_VERSION', 'dynamic release version'),
         ('def _sync_wallpaper_cycle(self)', 'Live Scene timer'),
@@ -277,7 +293,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.0'
+    assert updater.APP_VERSION == '0.12.2'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -541,7 +557,7 @@ def main():
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.0'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.2'
     for key in ('sun', 'partly', 'cloud', 'fog', 'drizzle', 'rain', 'snow', 'thunder', 'night'):
         assert (ROOT / 'assets/weather' / f'{key}.svg').is_file(), f'Missing weather icon {key}'
 

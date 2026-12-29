@@ -1,3 +1,18 @@
+## 0.12.2 — Xorg launch-animation hotfix
+
+- Reworked the X11 application-launch feedback as a genuinely transparent RGBA window with no visible EventBox or themed tile behind the icon.
+- Reduced the application glyph to 18 px (below the default 24 px cursor), kept its original alpha channel, and positioned it close to the cursor hotspot.
+- Shortened and softened the bounce; the feedback remains click-through and respects the existing reduced-motion and launch-animation preferences.
+- Added regression checks for transparent styling, removal of the opaque EventBox, downscaling, compact dimensions and click-through behavior.
+
+## 0.12.1 — Wayland shell startup hotfix
+
+- Fixed the Wayland shell exiting after activation: top bar and dock are now `Gtk.ApplicationWindow` instances owned by the `Gtk.Application`, so GTK tracks their lifetime and keeps the shell main loop active.
+- Removed GTK 3-incompatible CSS (`max-width`) and changed the unsupported `font-weight: 650` value to `600`.
+- Removed a nonessential CSS letter-spacing declaration for broader GTK 3 compatibility.
+- Corrected the Ubuntu/Debian notification daemon package name to `mako-notifier` (the executable remains `mako`).
+- Added regression checks for application-owned layer windows and GTK 3-safe CSS.
+
 ## 0.12.0 — Wayland Preview
 
 - Added a separate login session based on the standalone `labwc` Wayland compositor. The new Veyra shell is a GTK Layer Shell client and does not import X11/libwnck or call `xprop`.

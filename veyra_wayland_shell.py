@@ -47,12 +47,11 @@ window { background: transparent; }
 button { background: transparent; color: #eaf1ff; border: 1px solid transparent; border-radius: 10px; padding: 4px 8px; box-shadow: none; }
 button:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.14); }
 button:active { background: rgba(111,160,237,.25); }
-#brand { font-size: 13px; font-weight: 800; letter-spacing: .3px; color: #f5f8ff; }
-.top-label { color: #dce7fa; font-size: 10px; font-weight: 650; }
+#brand { font-size: 13px; font-weight: 800; color: #f5f8ff; }
+.top-label { color: #dce7fa; font-size: 10px; font-weight: 600; }
 .small-muted { color: #a9bad3; font-size: 9px; }
 #clock { color: #eef4ff; font-weight: 700; font-size: 11px; padding: 0 7px; }
 #update-button.update-available { background: rgba(85, 178, 139, .22); border-color: rgba(109, 220, 174, .52); color: #b6ffdc; }
-#music-button { max-width: 190px; }
 #music-label { color: #d9e7ff; font-size: 9px; }
 #weather-button { background: rgba(255,255,255,.08); }
 #weather-label { font-weight: 700; color: #f4f7ff; font-size: 10px; }
@@ -158,7 +157,7 @@ class VeyraWayland(Gtk.Application):
         )
 
     def _layer_window(self, title: str, namespace: str, top: bool) -> Gtk.Window:
-        window = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        window = Gtk.ApplicationWindow(application=self)
         window.set_title(title)
         window.set_decorated(False)
         window.set_resizable(False)
