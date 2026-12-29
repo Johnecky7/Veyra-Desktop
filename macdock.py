@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.12.3 — Xorg maintenance, responsive dock and desktop shell."""
+"""Veyra Desktop 0.12.4 — Xorg weather, dock and stability refinement."""
 from __future__ import annotations
 
 import json
@@ -16,6 +16,7 @@ import threading
 import urllib.request
 import shutil
 import importlib.util
+import faulthandler
 from urllib.parse import urlencode
 from pathlib import Path
 from typing import Any
@@ -102,12 +103,12 @@ DEFAULT_LAUNCHERS = [
 DEFAULT_SETTINGS = {
     "theme": "system", "reduced_motion": False, "animation_ms": 260,
     "dock_hide_delay_ms": 520, "dock_auto_hide": True, "show_clock": True,
-    "dock_icon_size": 24, "dock_width_ratio": 0.60,
+    "dock_icon_size": 24, "dock_width_ratio": 0.72,
     "topbar_scale": 84, "dock_scale": 82,
     "topbar_order": [], "panel_style": "liquid", "rainbow_animate": False,
     "panel_custom_color": "#6587bd", "show_workspace_switcher": True,
     "icon_theme": "system", "weather_enabled": True, "weather_text": "Pogoda",
-    "weather_display_mode": "floating", "music_widget_enabled": True, "music_refresh_seconds": 8,
+    "weather_display_mode": "inline", "music_widget_enabled": True, "music_refresh_seconds": 8,
     "launch_animation": True,
     "low_memory_mode": True,
     "weather_location": "", "weather_latitude": None, "weather_longitude": None,
@@ -406,17 +407,20 @@ DARK_CSS += CLEAN_CSS
 
 MEDIA_WIDGET_CSS = r"""
 /* Compact dock spacing and purpose-built weather/music/launch surfaces. */
-#dock-shell { padding-left: 4px; padding-right: 4px; }
-button.dock-item { min-width: 28px; min-height: 27px; padding: 0; margin: 0; border-radius: 8px; }
-#music-widget-shell { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.20); border-radius: 10px; color: inherit; padding: 2px 5px; }
-#music-widget-shell:hover { background: rgba(255,255,255,.20); }
-.music-widget-label { font-size: 9px; font-weight: bold; }
-.music-widget-time { font-size: 8px; opacity: .78; }
-.music-control { min-width: 20px; min-height: 20px; padding: 0; border-radius: 6px; background: transparent; border: 0; }
+#dock-shell { padding: 2px 8px 7px 8px; }
+button.dock-item { min-width: 30px; min-height: 36px; padding: 0 1px; margin: 0; border-radius: 9px; }
+#music-widget-shell { background: rgba(255,255,255,.105); border: 1px solid rgba(255,255,255,.19); border-radius: 12px; color: inherit; padding: 3px 8px; min-height: 42px; }
+#music-widget-shell:hover { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.30); }
+.music-widget-label { font-size: 10px; font-weight: 700; }
+.music-widget-artist { font-size: 8px; opacity: .72; }
+.music-widget-time { font-size: 8px; opacity: .82; font-variant-numeric: tabular-nums; }
+.music-control { min-width: 23px; min-height: 24px; padding: 0; border-radius: 7px; background: transparent; border: 0; }
 .music-control:hover { background: rgba(255,255,255,.18); }
-.music-progress trough { min-height: 3px; border-radius: 4px; background: rgba(120,130,145,.28); }
-.music-progress highlight { min-height: 3px; border-radius: 4px; background: #e95420; }
-.music-progress slider { min-width: 8px; min-height: 8px; margin: -3px; border-radius: 8px; }
+.music-control-primary { background: rgba(233,84,32,.16); }
+.music-control-primary:hover { background: rgba(233,84,32,.28); }
+.music-progress trough { min-height: 4px; border-radius: 4px; background: rgba(120,130,145,.28); }
+.music-progress highlight { min-height: 4px; border-radius: 4px; background: #e95420; }
+.music-progress slider { min-width: 8px; min-height: 8px; margin: -2px; border-radius: 8px; }
 button.task-menu { min-width: 20px; min-height: 24px; padding: 0 2px; border-radius: 7px; background: transparent; border: 1px solid transparent; font-size: 12px; }
 button.task-menu:hover { background: rgba(255,255,255,.20); border-color: rgba(255,255,255,.28); }
 #weather-float-shell { background-image: linear-gradient(135deg, rgba(255,255,255,.96), rgba(226,237,251,.92)); border: 1px solid rgba(255,255,255,.98); border-radius: 13px; padding: 3px 8px; box-shadow: 0 7px 22px rgba(20,35,58,.22); }
@@ -1194,6 +1198,8 @@ class DockIcon(Gtk.Button):
             self.image.set_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
             self.image.set_pixel_size(self.base_size)
         self.image.set_valign(Gtk.Align.CENTER)
+        self.image.set_margin_bottom(0)
+        box.set_margin_bottom(3)
         box.pack_start(self.image, True, True, 0)
         self.indicator = Gtk.Label(label="•")
         self.indicator.get_style_context().add_class("dock-indicator")
@@ -1229,9 +1235,9 @@ class DockIcon(Gtk.Button):
         self._set_icon_size(self.base_size)
         if not self.app.settings.get("reduced_motion"):
             self.anim_started = time.monotonic()
-            if self._animation_source:
-                remove_glib_source(self._animation_source)
-            self._animation_source = GLib.timeout_add(28, self._animate)
+            self._animation_source = GLib.timeout_add(16, self._animate)
+        else:
+            self.image.set_margin_bottom(4)
         return False
 
     def _leave(self, *_args):
@@ -1241,26 +1247,21 @@ class DockIcon(Gtk.Button):
             remove_glib_source(self._animation_source)
             self._animation_source = None
         self.anim_started = 0.0
+        self.image.set_margin_bottom(0)
         self._set_icon_size(self.base_size)
         return False
 
     def _animate(self):
-        if not self.hover:
-            self._set_icon_size(self.base_size)
-            self.anim_started = 0
+        """Lift the icon once and hold it slightly higher until pointer leave."""
+        if not self.hover or self.app.settings.get("reduced_motion"):
+            self.image.set_margin_bottom(0 if not self.hover else 4)
             self._animation_source = None
             return False
-        elapsed = time.monotonic() - self.anim_started
-        duration = .56
-        progress = min(1.0, elapsed / duration)
-        # Three visible spring peaks; scaled pixbufs are cached, so frames do not resample.
-        envelope = 1.0 - progress * .38
-        hop = abs(math.sin(progress * math.pi * 3.0))
-        size = self.base_size + int(round(12.0 * hop * envelope))
-        self._set_icon_size(size)
+        progress = min(1.0, (time.monotonic() - self.anim_started) / 0.22)
+        eased = 1.0 - pow(1.0 - progress, 3.0)
+        self.image.set_margin_bottom(int(round(5.0 * eased)))
         if progress >= 1.0:
-            self._set_icon_size(self.base_size)
-            self.anim_started = 0.0
+            self.image.set_margin_bottom(5)
             self._animation_source = None
             return False
         return True
@@ -1619,19 +1620,20 @@ class TopBar(Gtk.Window):
         return False
 
     def _apply_weather_mode(self):
-        if not hasattr(self, "weather_float_window"):
+        """Keep weather inside the top bar; never create a detached HUD card."""
+        if not hasattr(self, "weather_button"):
             return False
         enabled = bool(self.app.settings.get("weather_enabled", True))
-        mode = str(self.app.settings.get("weather_display_mode", "floating"))
-        inline = enabled and mode == "inline"
-        floating = enabled and mode != "inline"
+        # Migrate stale settings from 0.12.3 and ignore the old floating mode.
+        if self.app.settings.get("weather_display_mode") != "inline":
+            self.app.settings["weather_display_mode"] = "inline"
+            save_json(SETTINGS_FILE, self.app.settings)
+        inline = enabled
         self.weather_button.set_no_show_all(not inline)
         self.weather_button.set_visible(inline)
-        if floating and self.get_visible() and not getattr(self.app, "_fullscreen_suppressed", False):
-            self.weather_float_window.show_all()
-            self._position_weather_float()
-        else:
-            self.weather_float_window.hide()
+        weather_float = getattr(self, "weather_float_window", None)
+        if weather_float is not None:
+            weather_float.hide()
         return False
 
     def set_weather_display(self, icon_key, temperature, tooltip="Pogoda"):
@@ -2121,10 +2123,7 @@ class TopBar(Gtk.Window):
             error_item.set_sensitive(False)
             menu.append(error_item)
         menu.append(Gtk.SeparatorMenuItem())
-        floating = Gtk.MenuItem(label="Wysunięta karta pogody")
-        floating.connect("activate", lambda *_: self._set_weather_mode("floating"))
-        menu.append(floating)
-        inline = Gtk.MenuItem(label="Tylko w górnym pasku")
+        inline = Gtk.MenuItem(label="Pogoda w górnym pasku ✓")
         inline.connect("activate", lambda *_: self._set_weather_mode("inline"))
         menu.append(inline)
         hide = Gtk.MenuItem(label="Ukryj pogodę")
@@ -2143,7 +2142,7 @@ class TopBar(Gtk.Window):
             self.app.settings["weather_enabled"] = False
         else:
             self.app.settings["weather_enabled"] = True
-            self.app.settings["weather_display_mode"] = mode
+            self.app.settings["weather_display_mode"] = "inline"
         save_json(SETTINGS_FILE, self.app.settings)
         self._apply_weather_mode()
         self.app._sync_weather_timer()
@@ -2187,7 +2186,7 @@ class MacDockWindow(Gtk.Window):
         self.anim_started = 0.0
         self.drag_last = 0.0
         self._build()
-        max_width = min(680, int(app.monitor.width * min(.72, float(app.settings.get("dock_width_ratio", .60)))))
+        max_width = min(900, int(app.monitor.width * min(.82, float(app.settings.get("dock_width_ratio", .72)))))
         self.dock_width = max_width
         self.dock_height = self.app.dock_height()
         self.set_default_size(max_width, self.dock_height)
@@ -2208,8 +2207,9 @@ class MacDockWindow(Gtk.Window):
         shell = Gtk.EventBox(); shell.set_name("dock-shell"); shell.set_visible_window(True)
         shell.connect("enter-notify-event", self._pointer_enter)
         shell.connect("leave-notify-event", self._pointer_leave)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         row.set_valign(Gtk.Align.CENTER)
+        row.set_margin_bottom(7)
         shell.add(row)
         self.utility_buttons = []
         self.dividers = []
@@ -2255,43 +2255,54 @@ class MacDockWindow(Gtk.Window):
         control.set_popup(overflow_menu)
         row.pack_start(control, False, False, 0)
         self.utility_buttons.append(control)
-        # A compact but fully usable MPRIS controller: title, seek bar, position,
-        # previous/play-pause/next. The shell is an EventBox so right-click menus
-        # do not steal the controls' normal button handling.
+        # Two-line MPRIS capsule: title/artist above, progress/time below,
+        # with transport controls grouped on the right. This prevents the old
+        # single-row squeeze that made the player illegible on a compact dock.
         self.music_button = Gtk.EventBox()
         self.music_button.set_name("music-widget-shell")
         self.music_button.set_visible_window(True)
-        self.music_button.set_tooltip_text("Sterowanie odtwarzaczem MPRIS")
+        self.music_button.set_tooltip_text("Sterowanie odtwarzaczem MPRIS · prawy klik: głośność, shuffle i repeat")
         self.music_button.connect("button-press-event", self._music_context)
         self.music_button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-        music_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+
+        music_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
         self.music_icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic", Gtk.IconSize.MENU)
-        self.music_icon.set_pixel_size(15)
+        self.music_icon.set_pixel_size(21)
+        self.music_icon.set_valign(Gtk.Align.CENTER)
         music_row.pack_start(self.music_icon, False, False, 0)
 
-        music_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        music_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        music_info.set_size_request(184, -1)
         self.music_label = Gtk.Label(label="Brak muzyki", xalign=0)
         self.music_label.set_ellipsize(3)
-        self.music_label.set_max_width_chars(22)
+        self.music_label.set_max_width_chars(28)
         self.music_label.get_style_context().add_class("music-widget-label")
         music_info.pack_start(self.music_label, False, False, 0)
-        progress_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.music_artist_label = Gtk.Label(label="Oczekiwanie na odtwarzacz", xalign=0)
+        self.music_artist_label.set_ellipsize(3)
+        self.music_artist_label.set_max_width_chars(28)
+        self.music_artist_label.get_style_context().add_class("music-widget-artist")
+        music_info.pack_start(self.music_artist_label, False, False, 0)
+
+        progress_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.music_progress = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
         self.music_progress.set_draw_value(False)
         self.music_progress.set_hexpand(True)
-        self.music_progress.set_size_request(92, 12)
+        self.music_progress.set_size_request(118, 12)
         self.music_progress.get_style_context().add_class("music-progress")
         self.music_progress.set_sensitive(False)
         self.music_progress.connect("value-changed", self._music_seek_changed)
         self.music_progress.connect("button-release-event", self._music_seek_commit)
         self.music_progress.connect("key-release-event", self._music_seek_commit)
         self.music_time = Gtk.Label(label="0:00 / 0:00")
+        self.music_time.set_width_chars(11)
         self.music_time.get_style_context().add_class("music-widget-time")
         progress_row.pack_start(self.music_progress, True, True, 0)
         progress_row.pack_start(self.music_time, False, False, 0)
         music_info.pack_start(progress_row, False, False, 0)
         music_row.pack_start(music_info, True, True, 0)
 
+        music_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=1)
         self.music_prev = Gtk.Button.new_from_icon_name("media-skip-backward-symbolic", Gtk.IconSize.MENU)
         self.music_play = Gtk.Button.new_from_icon_name("media-playback-start-symbolic", Gtk.IconSize.MENU)
         self.music_next = Gtk.Button.new_from_icon_name("media-skip-forward-symbolic", Gtk.IconSize.MENU)
@@ -2299,19 +2310,22 @@ class MacDockWindow(Gtk.Window):
             control_button.set_relief(Gtk.ReliefStyle.NONE)
             control_button.set_focus_on_click(False)
             control_button.get_style_context().add_class("music-control")
-            control_button.set_size_request(21, 21)
+            control_button.set_size_request(24, 25)
+        self.music_play.get_style_context().add_class("music-control-primary")
         self.music_prev.set_tooltip_text("Poprzedni utwór")
         self.music_play.set_tooltip_text("Odtwórz / wstrzymaj")
         self.music_next.set_tooltip_text("Następny utwór")
         self.music_prev.connect("clicked", lambda *_: self._player_action("previous"))
         self.music_play.connect("clicked", lambda *_: self._player_action("play-pause"))
         self.music_next.connect("clicked", lambda *_: self._player_action("next"))
-        music_row.pack_start(self.music_prev, False, False, 0)
-        music_row.pack_start(self.music_play, False, False, 0)
-        music_row.pack_start(self.music_next, False, False, 0)
+        music_controls.pack_start(self.music_prev, False, False, 0)
+        music_controls.pack_start(self.music_play, False, False, 0)
+        music_controls.pack_start(self.music_next, False, False, 0)
+        music_row.pack_start(music_controls, False, False, 0)
         self.music_button.add(music_row)
+        self.music_button.set_size_request(318, 44)
         self.music_button.set_no_show_all(not bool(self.app.settings.get("music_widget_enabled", True)))
-        row.pack_start(self.music_button, False, False, 2)
+        row.pack_start(self.music_button, False, False, 3)
         self._music_fetching = False
         self._music_updating = False
         self._music_seek_pending = False
@@ -2396,7 +2410,8 @@ class MacDockWindow(Gtk.Window):
                 self._music_position_clock = time.monotonic()
                 self._music_duration_seconds = duration
                 self._music_is_playing = status == "playing"
-                self.music_label.set_text(compact_track_label(state, 30))
+                self.music_label.set_text(title[:72] or "Nieznany utwór")
+                self.music_artist_label.set_text(artist[:72] or player)
                 self.music_progress.set_range(0.0, max(1.0, duration))
                 self.music_progress.set_value(position)
                 self.music_progress.set_sensitive(duration > 0)
@@ -2412,6 +2427,7 @@ class MacDockWindow(Gtk.Window):
                 self._music_duration_seconds = 0.0
                 self._music_is_playing = False
                 self.music_label.set_text("Brak muzyki")
+                self.music_artist_label.set_text("Odtwórz coś w swoim odtwarzaczu")
                 self.music_progress.set_range(0.0, 1.0)
                 self.music_progress.set_value(0.0)
                 self.music_progress.set_sensitive(False)
@@ -2548,7 +2564,7 @@ class MacDockWindow(Gtk.Window):
 
     def apply_scale(self):
         self.dock_height = self.app.dock_height()
-        max_width = min(680, int(self.app.monitor.width * min(.72, float(self.app.settings.get("dock_width_ratio", .60)))))
+        max_width = min(900, int(self.app.monitor.width * min(.82, float(self.app.settings.get("dock_width_ratio", .72)))))
         self.dock_width = max_width
         self.set_size_request(max_width, self.dock_height)
         self.resize(max_width, self.dock_height)
@@ -2557,7 +2573,7 @@ class MacDockWindow(Gtk.Window):
         for button in getattr(self, "utility_buttons", []):
             button.set_size_request(utility_size, utility_size)
         self._apply_music_visibility()
-        self.music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))
+        self.music_button.set_size_request(max(300, round(330 * factor)), 44)
         divider_height = max(16, round(22 * factor))
         for divider in getattr(self, "dividers", []):
             divider.set_size_request(1, divider_height)
@@ -3885,7 +3901,16 @@ class MacDockApp:
             if old_repo in ("", "Johnecky7/Veyra"):
                 self.settings["update_repo"] = "Johnecky7/Veyra-Desktop"
             self.settings["update_public_repo_v011_migrated"] = True
-        self.settings.setdefault("weather_display_mode", "floating")
+        self.settings.setdefault("weather_display_mode", "inline")
+        # 0.12.4: move the old floating weather card into the top bar once.
+        # Keep the weather enabled by default; the user can still hide it later.
+        if not self.settings.get("weather_inline_v0124_migrated"):
+            self.settings["weather_enabled"] = True
+            self.settings["weather_display_mode"] = "inline"
+            self.settings["weather_inline_v0124_migrated"] = True
+        if not self.settings.get("dock_layout_v0124_migrated"):
+            self.settings["dock_width_ratio"] = 0.72
+            self.settings["dock_layout_v0124_migrated"] = True
         self.settings.setdefault("music_widget_enabled", True)
         self.settings.setdefault("launch_animation", True)
         self.settings["gpu_monitor_enabled"] = False
@@ -4046,7 +4071,9 @@ class MacDockApp:
         return max(30, min(42, round(38 * self.topbar_scale_factor())))
 
     def dock_height(self) -> int:
-        return max(33, min(42, round(39 * self.dock_scale_factor())))
+        # Taller dock reserves space for the two-line media capsule; bottom-anchored
+        # placement consequently raises the complete icon/control row on screen.
+        return max(60, min(70, round(74 * self.dock_scale_factor())))
 
     def _sync_rainbow_animation(self):
         enabled = self.settings.get("panel_style") == "rainbow" and bool(self.settings.get("rainbow_animate")) and not self.settings.get("reduced_motion")
@@ -5784,7 +5811,7 @@ class MacDockApp:
                 "dock_icon_size": int(icon_size.get_value()),
                 "panel_style": style_combo.get_active_id() or "liquid",
                 "rainbow_animate": bool(rainbow_motion.get_active()),
-                "weather_display_mode": str(self.settings.get("weather_display_mode") or "floating"),
+                "weather_display_mode": str(self.settings.get("weather_display_mode") or "inline"),
                 "panel_custom_color": "#{:02x}{:02x}{:02x}".format(
                     int(color_button.get_rgba().red * 255),
                     int(color_button.get_rgba().green * 255),
@@ -5949,6 +5976,31 @@ def send_control_command(command: str) -> bool:
         return False
 
 
+_FATAL_LOG_STREAM = None
+
+
+def enable_fatal_crash_log() -> None:
+    """Record Python thread stacks when a native GTK/GObject library crashes.
+
+    This is diagnostic only: a SIGSEGV in a C extension cannot be caught by
+    normal Python exception handlers. The file stays open for faulthandler.
+    """
+    global _FATAL_LOG_STREAM
+    try:
+        log_dir = Path.home() / ".cache" / "veyra-shell"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log_path = log_dir / "fatal-crash.log"
+        if log_path.exists() and log_path.stat().st_size > 2_000_000:
+            rotated = log_dir / "fatal-crash.log.1"
+            rotated.unlink(missing_ok=True)
+            log_path.replace(rotated)
+        _FATAL_LOG_STREAM = log_path.open("a", encoding="utf-8", buffering=1)
+        _FATAL_LOG_STREAM.write(f"\n\n=== Veyra {VERSION} start {time.strftime('%Y-%m-%d %H:%M:%S')} pid={os.getpid()} ===\n")
+        faulthandler.enable(file=_FATAL_LOG_STREAM, all_threads=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"Veyra: nie udało się włączyć diagnostyki awarii: {exc}", file=sys.stderr)
+
+
 def main() -> int:
     if "--version" in sys.argv:
         print(f"{APP_NAME} {VERSION}")
@@ -5974,6 +6026,7 @@ def main() -> int:
         except OSError as exc:
             print(f"Veyra Shell: nie udało się uruchomić w tle: {exc}", file=sys.stderr)
             return 1
+    enable_fatal_crash_log()
     command_map = {
         "--overview": "overview",
         "--launcher": "launcher",

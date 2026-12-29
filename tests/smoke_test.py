@@ -26,7 +26,8 @@ def main():
     assert settings['low_memory_mode'] is True
     assert settings['wallpaper_mode'] == 'ambient' and settings['gpu_monitor_enabled'] is False
     assert settings['music_widget_enabled'] is True and settings['launch_animation'] is True
-    assert settings['weather_display_mode'] == 'floating'
+    assert settings['weather_display_mode'] == 'inline'
+    assert settings['dock_width_ratio'] == 0.72
     assert settings['update_repo'] == 'Johnecky7/Veyra-Desktop'
     assert settings['wallpaper_video_interval_seconds'] == 8
     for command in ('veyra-files', 'veyra-terminal', 'veyra-forge', 'veyra-wallpaper', 'veyra-images'):
@@ -209,7 +210,9 @@ def main():
         ('install_release(', 'one-click release installation'),
         ('def _restart_after_update(self)', 'post-update shell restart'),
         ('weather_enabled', 'topbar weather control'),
-        ('weather_float_window', 'floating weather card'),
+        ('weather_float_window.hide()', 'legacy floating weather card stays hidden'),
+        ('weather_inline_v0124_migrated', 'one-time migration to top-bar weather'),
+        ('Gtk.MenuItem(label="Pogoda w górnym pasku ✓")', 'top-bar weather menu'),
         ('DATA_DIR / "assets" / "weather"', 'colored weather SVG assets'),
         ('playerctl', 'MPRIS music widget'),
         ('class LaunchPointerAnimation', 'launch icon animation'),
@@ -250,6 +253,15 @@ def main():
     ]:
         require(main_src, fragment, label)
     assert 'nvidia-smi' not in main_src and 'gpu_busy_percent' not in main_src and 'self.gpu_box' not in main_src, 'GPU polling widget must stay removed from the dock'
+    dock_icon_src = main_src.split('class DockIcon(Gtk.Button):', 1)[1].split('class ControlCenter(', 1)[0]
+    require(dock_icon_src, 'self.image.set_margin_bottom(5)', 'single-lift dock hover that stays raised')
+    assert 'math.sin(progress * math.pi * 3.0)' not in dock_icon_src, 'Dock hover must not repeat the old multi-bounce animation'
+    require(main_src, 'self.music_artist_label', 'separate music artist line')
+    require(main_src, 'self.music_button.set_size_request(318, 44)', 'purpose-sized music capsule')
+    require(main_src, 'music_info.set_size_request(184, -1)', 'readable music metadata layout')
+    require(main_src, 'def enable_fatal_crash_log()', 'native crash diagnostics')
+    require(main_src, 'faulthandler.enable(file=_FATAL_LOG_STREAM, all_threads=True)', 'faulthandler captures thread stacks')
+    require(main_src, 'return max(60, min(70, round(74 * self.dock_scale_factor())))', 'raised/taller dock geometry')
     require(main_src, 'def _tick_music(self):', 'MPRIS metadata poll')
     require(main_src, 'def _update_music_progress(self):', 'MPRIS progress timer')
     require(main_src, 'def _music_seek_commit(self, _scale, _event):', 'MPRIS seek commit')
@@ -313,7 +325,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.3'
+    assert updater.APP_VERSION == '0.12.4'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -603,7 +615,7 @@ def main():
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.3'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.4'
     for key in ('sun', 'partly', 'cloud', 'fog', 'drizzle', 'rain', 'snow', 'thunder', 'night'):
         assert (ROOT / 'assets/weather' / f'{key}.svg').is_file(), f'Missing weather icon {key}'
 

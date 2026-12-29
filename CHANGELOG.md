@@ -1,3 +1,12 @@
+## 0.12.4 — Xorg dock, weather and stability refinement
+
+- Moved weather permanently into the top bar by default; the detached floating weather card is no longer shown. The right-click menu keeps refresh, settings and hide/show actions.
+- Rebuilt the dock media controller as a wider two-line capsule with track title, artist/player, seek progress, elapsed/total time and separate previous/play/next controls.
+- Increased the dock's vertical space and width, moved the entire content row upward, and adjusted icon hit targets so icons, workspaces and controls no longer sit too close to the lower screen edge.
+- Replaced repeated dock-icon zoom pulses with a single gentle upward lift that settles and remains raised while hovered; the icon returns to its normal position on pointer leave.
+- Added Python faulthandler crash diagnostics at `~/.cache/veyra-shell/fatal-crash.log` to capture thread stacks if a native GTK/GObject segmentation fault occurs. This improves diagnosis; it does not claim to prevent a C-library crash.
+- Preserved existing Xorg session and user settings; no Wayland session registration or system compositor changes are performed by the Update Center.
+
 ## 0.12.3 — Xorg maintenance, performance and interaction fixes
 
 - Reduced periodic UI work during games: the music metadata worker pauses while a fullscreen application is active, duplicate top-bar refreshes were removed, polling intervals are less aggressive in low-memory mode, and active-window matching scans the Wnck list only once per pass.
