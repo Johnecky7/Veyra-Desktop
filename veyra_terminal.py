@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Terminal — a compact VTE-based GTK3 terminal emulator."""
+"""Veyra Terminal — a lightweight transparent VTE-based GTK3 terminal."""
 from __future__ import annotations
 
 import os
@@ -16,14 +16,15 @@ APP_NAME = "Veyra Terminal"
 
 CSS = r"""
 * { font-family: "Inter", "Noto Sans", sans-serif; }
-window, window.background { background: #141a25; color: #e8edf5; }
-headerbar { background: linear-gradient(to bottom, #252e40, #1a2231); border: 0; min-height: 42px; }
+window, window.background { background: transparent; background-color: rgba(0,0,0,0); color: #e8edf5; }
+headerbar { background: transparent; background-color: rgba(0,0,0,0); border: 0; min-height: 36px; box-shadow: none; }
 headerbar .title { color: #f4f7fc; font-weight: 700; }
-button { background: rgba(255,255,255,.07); color: #eaf0fa; border: 1px solid rgba(255,255,255,.10); border-radius: 8px; padding: 4px 8px; }
-button:hover { background: rgba(255,255,255,.15); }
-notebook { background: #141a25; }
-notebook header { background: #1a2231; }
-notebook tab { padding: 5px 12px; }
+button { background: transparent; color: #eaf0fa; border: 0; border-radius: 7px; padding: 3px 6px; }
+button:hover { background: rgba(255,255,255,.12); }
+notebook { background: transparent; background-color: rgba(0,0,0,0); }
+notebook header { background: transparent; background-color: rgba(0,0,0,0); }
+notebook tab { padding: 4px 10px; background: transparent; }
+vte-terminal, .veyra-terminal-page { background: transparent; background-color: rgba(0,0,0,0); }
 """
 
 
@@ -36,6 +37,12 @@ def rgba(value: str) -> Gdk.RGBA:
 class VeyraTerminal(Gtk.Window):
     def __init__(self, working_directory: str | None = None):
         super().__init__(title=APP_NAME)
+        self.set_app_paintable(True)
+        screen = Gdk.Screen.get_default()
+        if screen is not None:
+            rgba_visual = screen.get_rgba_visual()
+            if rgba_visual is not None:
+                self.set_visual(rgba_visual)
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS.encode("utf-8"))
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -86,13 +93,14 @@ class VeyraTerminal(Gtk.Window):
         terminal.set_scroll_on_output(False)
         terminal.set_scroll_on_keystroke(True)
         terminal.set_font(Pango.FontDescription("JetBrains Mono 10"))
-        terminal.set_colors(rgba("#d9e2f2"), rgba("#141a25"), [
+        terminal.set_colors(rgba("#d9e2f2"), rgba("rgba(0,0,0,0)"), [
             rgba("#1b2433"), rgba("#d95f59"), rgba("#8ccf8c"), rgba("#e5c07b"),
             rgba("#75a7e8"), rgba("#c792ea"), rgba("#67c7c1"), rgba("#e5eaf2"),
             rgba("#566176"), rgba("#f07178"), rgba("#a6e3a1"), rgba("#ffcb6b"),
             rgba("#82aaff"), rgba("#c792ea"), rgba("#89ddff"), rgba("#ffffff"),
         ])
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        page.get_style_context().add_class("veyra-terminal-page")
         page.terminal = terminal
         page.pack_start(terminal, True, True, 0)
         terminal.connect("child-exited", self._child_exited)

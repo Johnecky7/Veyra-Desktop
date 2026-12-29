@@ -1,3 +1,10 @@
+## 0.12.5 — Classic dock restoration and transparent Veyra Terminal
+
+- Restored the familiar compact 0.12.3 dock proportions: original one-row MPRIS controller, original item spacing, 39 px baseline dock height and 680 px maximum width. The oversized two-line music capsule and 60–70 px dock are removed.
+- Kept weather inline in the top bar and retained the subtle single upward icon lift from 0.12.4.
+- Added a one-time settings migration to return existing 0.12.4 users from the expanded 72% dock width to the original 60% layout without resetting other preferences.
+- Made Veyra Terminal's VTE text area and window surface transparent using an RGBA visual and transparent VTE background. The title bar, notebook tabs and terminal canvas are transparent; only transient hover feedback is drawn on buttons.
+
 ## 0.12.4 — Xorg dock, weather and stability refinement
 
 - Moved weather permanently into the top bar by default; the detached floating weather card is no longer shown. The right-click menu keeps refresh, settings and hide/show actions.

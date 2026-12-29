@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.12.4 — Xorg weather, dock and stability refinement."""
+"""Veyra Desktop 0.12.5 — restore classic Xorg dock and transparent terminal."""
 from __future__ import annotations
 
 import json
@@ -103,7 +103,7 @@ DEFAULT_LAUNCHERS = [
 DEFAULT_SETTINGS = {
     "theme": "system", "reduced_motion": False, "animation_ms": 260,
     "dock_hide_delay_ms": 520, "dock_auto_hide": True, "show_clock": True,
-    "dock_icon_size": 24, "dock_width_ratio": 0.72,
+    "dock_icon_size": 24, "dock_width_ratio": 0.60,
     "topbar_scale": 84, "dock_scale": 82,
     "topbar_order": [], "panel_style": "liquid", "rainbow_animate": False,
     "panel_custom_color": "#6587bd", "show_workspace_switcher": True,
@@ -407,20 +407,17 @@ DARK_CSS += CLEAN_CSS
 
 MEDIA_WIDGET_CSS = r"""
 /* Compact dock spacing and purpose-built weather/music/launch surfaces. */
-#dock-shell { padding: 2px 8px 7px 8px; }
-button.dock-item { min-width: 30px; min-height: 36px; padding: 0 1px; margin: 0; border-radius: 9px; }
-#music-widget-shell { background: rgba(255,255,255,.105); border: 1px solid rgba(255,255,255,.19); border-radius: 12px; color: inherit; padding: 3px 8px; min-height: 42px; }
-#music-widget-shell:hover { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.30); }
-.music-widget-label { font-size: 10px; font-weight: 700; }
-.music-widget-artist { font-size: 8px; opacity: .72; }
-.music-widget-time { font-size: 8px; opacity: .82; font-variant-numeric: tabular-nums; }
-.music-control { min-width: 23px; min-height: 24px; padding: 0; border-radius: 7px; background: transparent; border: 0; }
+#dock-shell { padding-left: 4px; padding-right: 4px; }
+button.dock-item { min-width: 28px; min-height: 27px; padding: 0; margin: 0; border-radius: 8px; }
+#music-widget-shell { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.20); border-radius: 10px; color: inherit; padding: 2px 5px; }
+#music-widget-shell:hover { background: rgba(255,255,255,.20); }
+.music-widget-label { font-size: 9px; font-weight: bold; }
+.music-widget-time { font-size: 8px; opacity: .78; }
+.music-control { min-width: 20px; min-height: 20px; padding: 0; border-radius: 6px; background: transparent; border: 0; }
 .music-control:hover { background: rgba(255,255,255,.18); }
-.music-control-primary { background: rgba(233,84,32,.16); }
-.music-control-primary:hover { background: rgba(233,84,32,.28); }
-.music-progress trough { min-height: 4px; border-radius: 4px; background: rgba(120,130,145,.28); }
-.music-progress highlight { min-height: 4px; border-radius: 4px; background: #e95420; }
-.music-progress slider { min-width: 8px; min-height: 8px; margin: -2px; border-radius: 8px; }
+.music-progress trough { min-height: 3px; border-radius: 4px; background: rgba(120,130,145,.28); }
+.music-progress highlight { min-height: 3px; border-radius: 4px; background: #e95420; }
+.music-progress slider { min-width: 8px; min-height: 8px; margin: -3px; border-radius: 8px; }
 button.task-menu { min-width: 20px; min-height: 24px; padding: 0 2px; border-radius: 7px; background: transparent; border: 1px solid transparent; font-size: 12px; }
 button.task-menu:hover { background: rgba(255,255,255,.20); border-color: rgba(255,255,255,.28); }
 #weather-float-shell { background-image: linear-gradient(135deg, rgba(255,255,255,.96), rgba(226,237,251,.92)); border: 1px solid rgba(255,255,255,.98); border-radius: 13px; padding: 3px 8px; box-shadow: 0 7px 22px rgba(20,35,58,.22); }
@@ -2186,7 +2183,7 @@ class MacDockWindow(Gtk.Window):
         self.anim_started = 0.0
         self.drag_last = 0.0
         self._build()
-        max_width = min(900, int(app.monitor.width * min(.82, float(app.settings.get("dock_width_ratio", .72)))))
+        max_width = min(680, int(app.monitor.width * min(.72, float(app.settings.get("dock_width_ratio", .60)))))
         self.dock_width = max_width
         self.dock_height = self.app.dock_height()
         self.set_default_size(max_width, self.dock_height)
@@ -2207,9 +2204,9 @@ class MacDockWindow(Gtk.Window):
         shell = Gtk.EventBox(); shell.set_name("dock-shell"); shell.set_visible_window(True)
         shell.connect("enter-notify-event", self._pointer_enter)
         shell.connect("leave-notify-event", self._pointer_leave)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         row.set_valign(Gtk.Align.CENTER)
-        row.set_margin_bottom(7)
+        row.set_margin_bottom(2)
         shell.add(row)
         self.utility_buttons = []
         self.dividers = []
@@ -2255,54 +2252,43 @@ class MacDockWindow(Gtk.Window):
         control.set_popup(overflow_menu)
         row.pack_start(control, False, False, 0)
         self.utility_buttons.append(control)
-        # Two-line MPRIS capsule: title/artist above, progress/time below,
-        # with transport controls grouped on the right. This prevents the old
-        # single-row squeeze that made the player illegible on a compact dock.
+        # A compact but fully usable MPRIS controller: title, seek bar, position,
+        # previous/play-pause/next. The shell is an EventBox so right-click menus
+        # do not steal the controls' normal button handling.
         self.music_button = Gtk.EventBox()
         self.music_button.set_name("music-widget-shell")
         self.music_button.set_visible_window(True)
         self.music_button.set_tooltip_text("Sterowanie odtwarzaczem MPRIS · prawy klik: głośność, shuffle i repeat")
         self.music_button.connect("button-press-event", self._music_context)
         self.music_button.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
-
-        music_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
+        music_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.music_icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic", Gtk.IconSize.MENU)
-        self.music_icon.set_pixel_size(21)
-        self.music_icon.set_valign(Gtk.Align.CENTER)
+        self.music_icon.set_pixel_size(15)
         music_row.pack_start(self.music_icon, False, False, 0)
 
-        music_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        music_info.set_size_request(184, -1)
+        music_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.music_label = Gtk.Label(label="Brak muzyki", xalign=0)
         self.music_label.set_ellipsize(3)
-        self.music_label.set_max_width_chars(28)
+        self.music_label.set_max_width_chars(22)
         self.music_label.get_style_context().add_class("music-widget-label")
         music_info.pack_start(self.music_label, False, False, 0)
-        self.music_artist_label = Gtk.Label(label="Oczekiwanie na odtwarzacz", xalign=0)
-        self.music_artist_label.set_ellipsize(3)
-        self.music_artist_label.set_max_width_chars(28)
-        self.music_artist_label.get_style_context().add_class("music-widget-artist")
-        music_info.pack_start(self.music_artist_label, False, False, 0)
-
-        progress_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        progress_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         self.music_progress = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 1, 1)
         self.music_progress.set_draw_value(False)
         self.music_progress.set_hexpand(True)
-        self.music_progress.set_size_request(118, 12)
+        self.music_progress.set_size_request(92, 12)
         self.music_progress.get_style_context().add_class("music-progress")
         self.music_progress.set_sensitive(False)
         self.music_progress.connect("value-changed", self._music_seek_changed)
         self.music_progress.connect("button-release-event", self._music_seek_commit)
         self.music_progress.connect("key-release-event", self._music_seek_commit)
         self.music_time = Gtk.Label(label="0:00 / 0:00")
-        self.music_time.set_width_chars(11)
         self.music_time.get_style_context().add_class("music-widget-time")
         progress_row.pack_start(self.music_progress, True, True, 0)
         progress_row.pack_start(self.music_time, False, False, 0)
         music_info.pack_start(progress_row, False, False, 0)
         music_row.pack_start(music_info, True, True, 0)
 
-        music_controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=1)
         self.music_prev = Gtk.Button.new_from_icon_name("media-skip-backward-symbolic", Gtk.IconSize.MENU)
         self.music_play = Gtk.Button.new_from_icon_name("media-playback-start-symbolic", Gtk.IconSize.MENU)
         self.music_next = Gtk.Button.new_from_icon_name("media-skip-forward-symbolic", Gtk.IconSize.MENU)
@@ -2310,22 +2296,19 @@ class MacDockWindow(Gtk.Window):
             control_button.set_relief(Gtk.ReliefStyle.NONE)
             control_button.set_focus_on_click(False)
             control_button.get_style_context().add_class("music-control")
-            control_button.set_size_request(24, 25)
-        self.music_play.get_style_context().add_class("music-control-primary")
+            control_button.set_size_request(21, 21)
         self.music_prev.set_tooltip_text("Poprzedni utwór")
         self.music_play.set_tooltip_text("Odtwórz / wstrzymaj")
         self.music_next.set_tooltip_text("Następny utwór")
         self.music_prev.connect("clicked", lambda *_: self._player_action("previous"))
         self.music_play.connect("clicked", lambda *_: self._player_action("play-pause"))
         self.music_next.connect("clicked", lambda *_: self._player_action("next"))
-        music_controls.pack_start(self.music_prev, False, False, 0)
-        music_controls.pack_start(self.music_play, False, False, 0)
-        music_controls.pack_start(self.music_next, False, False, 0)
-        music_row.pack_start(music_controls, False, False, 0)
+        music_row.pack_start(self.music_prev, False, False, 0)
+        music_row.pack_start(self.music_play, False, False, 0)
+        music_row.pack_start(self.music_next, False, False, 0)
         self.music_button.add(music_row)
-        self.music_button.set_size_request(318, 44)
         self.music_button.set_no_show_all(not bool(self.app.settings.get("music_widget_enabled", True)))
-        row.pack_start(self.music_button, False, False, 3)
+        row.pack_start(self.music_button, False, False, 2)
         self._music_fetching = False
         self._music_updating = False
         self._music_seek_pending = False
@@ -2410,8 +2393,7 @@ class MacDockWindow(Gtk.Window):
                 self._music_position_clock = time.monotonic()
                 self._music_duration_seconds = duration
                 self._music_is_playing = status == "playing"
-                self.music_label.set_text(title[:72] or "Nieznany utwór")
-                self.music_artist_label.set_text(artist[:72] or player)
+                self.music_label.set_text(compact_track_label(state, 30))
                 self.music_progress.set_range(0.0, max(1.0, duration))
                 self.music_progress.set_value(position)
                 self.music_progress.set_sensitive(duration > 0)
@@ -2427,7 +2409,6 @@ class MacDockWindow(Gtk.Window):
                 self._music_duration_seconds = 0.0
                 self._music_is_playing = False
                 self.music_label.set_text("Brak muzyki")
-                self.music_artist_label.set_text("Odtwórz coś w swoim odtwarzaczu")
                 self.music_progress.set_range(0.0, 1.0)
                 self.music_progress.set_value(0.0)
                 self.music_progress.set_sensitive(False)
@@ -2564,7 +2545,7 @@ class MacDockWindow(Gtk.Window):
 
     def apply_scale(self):
         self.dock_height = self.app.dock_height()
-        max_width = min(900, int(self.app.monitor.width * min(.82, float(self.app.settings.get("dock_width_ratio", .72)))))
+        max_width = min(680, int(self.app.monitor.width * min(.72, float(self.app.settings.get("dock_width_ratio", .60)))))
         self.dock_width = max_width
         self.set_size_request(max_width, self.dock_height)
         self.resize(max_width, self.dock_height)
@@ -2573,7 +2554,7 @@ class MacDockWindow(Gtk.Window):
         for button in getattr(self, "utility_buttons", []):
             button.set_size_request(utility_size, utility_size)
         self._apply_music_visibility()
-        self.music_button.set_size_request(max(300, round(330 * factor)), 44)
+        self.music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))
         divider_height = max(16, round(22 * factor))
         for divider in getattr(self, "dividers", []):
             divider.set_size_request(1, divider_height)
@@ -3911,6 +3892,10 @@ class MacDockApp:
         if not self.settings.get("dock_layout_v0124_migrated"):
             self.settings["dock_width_ratio"] = 0.72
             self.settings["dock_layout_v0124_migrated"] = True
+        # 0.12.5: restore the original compact 0.12.3 dock proportions once.
+        if not self.settings.get("dock_layout_v0125_restored"):
+            self.settings["dock_width_ratio"] = 0.60
+            self.settings["dock_layout_v0125_restored"] = True
         self.settings.setdefault("music_widget_enabled", True)
         self.settings.setdefault("launch_animation", True)
         self.settings["gpu_monitor_enabled"] = False
@@ -4071,9 +4056,9 @@ class MacDockApp:
         return max(30, min(42, round(38 * self.topbar_scale_factor())))
 
     def dock_height(self) -> int:
-        # Taller dock reserves space for the two-line media capsule; bottom-anchored
-        # placement consequently raises the complete icon/control row on screen.
-        return max(60, min(70, round(74 * self.dock_scale_factor())))
+        # Preserve the compact original dock; the 2 px row margin subtly lifts
+        # its contents without enlarging the bar or changing its proportions.
+        return max(33, min(42, round(39 * self.dock_scale_factor())))
 
     def _sync_rainbow_animation(self):
         enabled = self.settings.get("panel_style") == "rainbow" and bool(self.settings.get("rainbow_animate")) and not self.settings.get("reduced_motion")

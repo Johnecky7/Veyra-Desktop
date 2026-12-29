@@ -27,7 +27,7 @@ def main():
     assert settings['wallpaper_mode'] == 'ambient' and settings['gpu_monitor_enabled'] is False
     assert settings['music_widget_enabled'] is True and settings['launch_animation'] is True
     assert settings['weather_display_mode'] == 'inline'
-    assert settings['dock_width_ratio'] == 0.72
+    assert settings['dock_width_ratio'] == 0.60
     assert settings['update_repo'] == 'Johnecky7/Veyra-Desktop'
     assert settings['wallpaper_video_interval_seconds'] == 8
     for command in ('veyra-files', 'veyra-terminal', 'veyra-forge', 'veyra-wallpaper', 'veyra-images'):
@@ -256,12 +256,11 @@ def main():
     dock_icon_src = main_src.split('class DockIcon(Gtk.Button):', 1)[1].split('class ControlCenter(', 1)[0]
     require(dock_icon_src, 'self.image.set_margin_bottom(5)', 'single-lift dock hover that stays raised')
     assert 'math.sin(progress * math.pi * 3.0)' not in dock_icon_src, 'Dock hover must not repeat the old multi-bounce animation'
-    require(main_src, 'self.music_artist_label', 'separate music artist line')
-    require(main_src, 'self.music_button.set_size_request(318, 44)', 'purpose-sized music capsule')
-    require(main_src, 'music_info.set_size_request(184, -1)', 'readable music metadata layout')
+    assert 'self.music_artist_label' not in main_src, 'Classic compact dock must not add the oversized artist row'
+    require(main_src, 'self.music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))', 'classic compact music controller size')
     require(main_src, 'def enable_fatal_crash_log()', 'native crash diagnostics')
     require(main_src, 'faulthandler.enable(file=_FATAL_LOG_STREAM, all_threads=True)', 'faulthandler captures thread stacks')
-    require(main_src, 'return max(60, min(70, round(74 * self.dock_scale_factor())))', 'raised/taller dock geometry')
+    require(main_src, 'return max(33, min(42, round(39 * self.dock_scale_factor())))', 'classic compact dock geometry')
     require(main_src, 'def _tick_music(self):', 'MPRIS metadata poll')
     require(main_src, 'def _update_music_progress(self):', 'MPRIS progress timer')
     require(main_src, 'def _music_seek_commit(self, _scale, _event):', 'MPRIS seek commit')
@@ -325,7 +324,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.4'
+    assert updater.APP_VERSION == '0.12.5'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -615,7 +614,23 @@ def main():
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.4'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.5'
+
+    # 0.12.5 restores the compact Xorg dock instead of keeping the oversized
+    # 0.12.4 media capsule, while preserving inline weather and the subtle lift.
+    shell_source = (ROOT / 'macdock.py').read_text(encoding='utf-8')
+    assert '"dock_width_ratio": 0.60' in shell_source
+    assert 'max_width = min(680' in shell_source
+    assert 'return max(33, min(42, round(39 * self.dock_scale_factor())))' in shell_source
+    assert 'music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))' in shell_source
+    assert 'dock_layout_v0125_restored' in shell_source
+    assert 'weather_inline_v0124_migrated' in shell_source
+    assert 'music_artist_label' not in shell_source
+    terminal_source = (ROOT / 'veyra_terminal.py').read_text(encoding='utf-8')
+    assert 'set_app_paintable(True)' in terminal_source
+    assert 'set_visual(rgba_visual)' in terminal_source
+    assert 'rgba("rgba(0,0,0,0)")' in terminal_source
+    assert 'window, window.background { background: transparent;' in terminal_source
     for key in ('sun', 'partly', 'cloud', 'fog', 'drizzle', 'rain', 'snow', 'thunder', 'night'):
         assert (ROOT / 'assets/weather' / f'{key}.svg').is_file(), f'Missing weather icon {key}'
 
