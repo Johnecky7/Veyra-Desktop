@@ -45,7 +45,7 @@ MAX_DOWNLOAD_BYTES = 256 * 1024 * 1024
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 10000
 MANAGED_FILES = (
-    "macdock.py", "panelctl.py", "shortcutctl.py", "cursorctl.py",
+    "macdock.py", "panelctl.py", "shortcutctl.py", "cursorctl.py", "cursorfx.py",
     "pointerfxctl.py", "desktopctl.py", "wallpaperctl.py",
     "veyra_wallpaper.py", "veyra_images.py", "updatectl.py",
     "veyra_files.py", "veyra_terminal.py", "veyra_forge.py", "veyra_widgets.py",

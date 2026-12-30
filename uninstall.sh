@@ -6,6 +6,7 @@ rm -f "$HOME/.config/autostart/veyra-shell.desktop" "$HOME/.config/autostart/mac
 rm -f "$HOME/.local/share/applications/veyra-shell.desktop" "$HOME/.local/share/applications/macdock-glass.desktop"
 rm -f "$HOME/.local/share/applications/veyra-files.desktop" "$HOME/.local/share/applications/veyra-terminal.desktop" "$HOME/.local/share/applications/veyra-forge.desktop" "$HOME/.local/share/applications/veyra-wallpaper.desktop" "$HOME/.local/share/applications/veyra-images.desktop"
 if [[ -x "$APP_DIR/pointerfxctl.py" ]]; then /usr/bin/python3 "$APP_DIR/pointerfxctl.py" off >/dev/null 2>&1 || true; fi
+pkill -TERM -f '[c]ursorfx.py shake' 2>/dev/null || true
 pkill -TERM -f '[m]acdock.py' 2>/dev/null || true
 pkill -TERM -f '[v]eyra_wayland_shell.py' 2>/dev/null || true
 for _ in {1..15}; do

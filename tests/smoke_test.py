@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Static release checks; does not import GTK or require a running X11 session."""
 from __future__ import annotations
-import ast, io, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, typing, zipfile
+import ast, importlib.util, io, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, typing, zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 PY_FILES = [
-    'macdock.py', 'panelctl.py', 'shortcutctl.py', 'cursorctl.py', 'pointerfxctl.py',
+    'macdock.py', 'panelctl.py', 'shortcutctl.py', 'cursorctl.py', 'cursorfx.py', 'pointerfxctl.py',
     'desktopctl.py', 'wallpaperctl.py', 'veyra_files.py', 'veyra_terminal.py',
     'veyra_forge.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'veyra_wayland_shell.py', 'updatectl.py', 'tests/smoke_test.py'
 ]
@@ -28,6 +28,7 @@ def main():
     assert settings['music_widget_enabled'] is True and settings['launch_animation'] is True
     assert settings['weather_display_mode'] == 'inline'
     assert settings['dock_width_ratio'] == 0.70
+    assert settings['cursor_shake_to_locate'] is True
     assert settings['update_repo'] == 'Johnecky7/Veyra-Desktop'
     assert settings['wallpaper_video_interval_seconds'] == 8
     for command in ('veyra-files', 'veyra-terminal', 'veyra-forge', 'veyra-wallpaper', 'veyra-images'):
@@ -85,6 +86,8 @@ def main():
     require(uninstall_src, '/usr/share/wayland-sessions/veyra-wayland.desktop', 'Wayland session uninstaller cleanup')
     require(uninstall_src, 'getent passwd', 'multi-user session uninstaller safety')
     require((ROOT / 'updatectl.py').read_text(encoding='utf-8'), 'veyra-wayland-shell', 'Wayland-aware automatic rollback restart')
+    require((ROOT / 'updatectl.py').read_text(encoding='utf-8'), '"cursorfx.py"', 'cursor shake helper included in Update Center managed files')
+    require((ROOT / 'macdock.py').read_text(encoding='utf-8'), 'cursor_shake_to_locate', 'shake-to-locate preference')
 
     # Exercise the session environment and registration in a temporary sandbox.
     # CI runs as an unprivileged user; the fake sudo redirects writes into a temp root.
@@ -329,7 +332,7 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.10'
+    assert updater.APP_VERSION == '0.12.11'
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -600,53 +603,68 @@ def main():
     cursor = (ROOT / 'cursorctl.py').read_text(encoding='utf-8')
     require(cursor, 'Veyra-Obsidian', 'black Veyra cursor')
     require(cursor, 'Veyra-Pearl', 'white Veyra cursor')
-    require(cursor, 'THEME_REVISION = "2"', 'versioned cursor theme rebuild')
-    require(cursor, 'def _theme_is_current(', 'cursor revision check')
-    require(cursor, 'def install(theme_name: str | None = None) -> bool:', 'cursor build reports failure')
-    assert '"paw"' not in cursor, 'Busy/help cursors must not use the removed paw artwork'
+    require(cursor, 'THEME_REVISION = "3"', 'self-contained cursor theme revision')
+    require(cursor, 'ICON_ROOT = HOME / ".icons"', 'Xcursor standard per-user theme path')
+    require(cursor, 'COMPILED_ROOT = ROOT / "assets" / "cursors" / "compiled"', 'bundled compiled Xcursor path')
+    require(cursor, 'def _valid_xcursor(', 'real Xcursor binary validation')
+    assert 'rsvg-convert' not in cursor and 'xcursorgen' not in cursor, 'Runtime cursor setup must not require external render/build tools'
+    assert 'pointer trail' in cursor.lower() and 'no pointer trail' in cursor.lower(), 'Cursor code must explicitly avoid trails'
     cursor_shapes = ('arrow', 'hand', 'text', 'wait', 'progress', 'help', 'crosshair', 'move',
                      'not-allowed', 'resize-h', 'resize-v', 'resize-diag', 'zoom-in', 'zoom-out')
     for shape in cursor_shapes:
         for color in ('black', 'white'):
-            asset = ROOT / 'assets' / 'cursors' / f'{shape}-{color}.svg'
-            assert asset.is_file(), f'Missing cursor artwork: {asset.name}'
+            asset = ROOT / 'assets' / 'cursors' / 'compiled' / color / shape
+            assert asset.is_file(), f'Missing compiled Xcursor asset: {color}/{shape}'
+            raw = asset.read_bytes()
+            assert raw[:4] == b'Xcur', f'Invalid Xcursor magic: {color}/{shape}'
+            magic, header_size, version, count = __import__('struct').unpack_from('<4I', raw)
+            assert magic == 0x72756358 and version == 0x00010000 and count == 4
+            assert header_size == 16
+            sizes = [__import__('struct').unpack_from('<3I', raw, 16 + i * 12)[1] for i in range(count)]
+            assert sizes == [24, 32, 48, 64], f'Unexpected Xcursor scales for {color}/{shape}'
+
     for alias in ('left_ptr', 'pointer', 'text', 'wait', 'progress', 'crosshair', 'move',
                   'ew-resize', 'ns-resize', 'nwse-resize', 'nesw-resize', 'zoom-in', 'zoom-out'):
         require(cursor, f'"{alias}"', f'Xcursor alias {alias}')
 
-    # Build/apply both cursor themes with fake Xcursor tools; no live X11 session is needed.
+    # Build/apply both cursor themes without rsvg-convert or xcursorgen.
     with tempfile.TemporaryDirectory(prefix='veyra-cursor-test-') as tmp:
         temp = Path(tmp)
         fakebin = temp / 'bin'
         home = temp / 'home'
         fakebin.mkdir(); home.mkdir()
-        converter = fakebin / 'rsvg-convert'
-        converter.write_text('#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = "-o" ]; then shift; : > "$1"; fi; shift; done\n', encoding='utf-8')
-        builder = fakebin / 'xcursorgen'
-        builder.write_text('#!/bin/sh\n: > "$2"\n', encoding='utf-8')
         xfconf = fakebin / 'xfconf-query'
         xfconf.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
-        for tool in (converter, builder, xfconf): tool.chmod(0o755)
+        xfconf.chmod(0o755)
         env = dict(os.environ)
         env['HOME'] = str(home)
         env['PATH'] = str(fakebin) + os.pathsep + env.get('PATH', '')
         applied = subprocess.run([sys.executable, str(ROOT / 'cursorctl.py'), 'apply', 'Veyra-Obsidian', '24'], env=env, capture_output=True, text=True, timeout=30)
         assert applied.returncode == 0, applied.stderr or applied.stdout
-        theme_path = home / '.local/share/icons/Veyra-Obsidian'
-        assert (theme_path / '.veyra-cursor-revision').read_text().strip() == '2'
+        theme_path = home / '.icons/Veyra-Obsidian'
+        assert (theme_path / '.veyra-cursor-revision').read_text().strip() == '3'
         for alias in ('left_ptr', 'pointer', 'progress', 'ew-resize', 'zoom-in'):
-            assert (theme_path / 'cursors' / alias).is_file(), f'Missing generated Xcursor Veyra-Obsidian/{alias}'
-        assert not list((theme_path / 'cursors').glob('*.png')), 'Temporary PNG sources must not ship in installed themes'
-        assert not (home / '.local/share/icons/Veyra-Pearl').exists(), 'Unselected theme should not be built during startup'
+            generated = theme_path / 'cursors' / alias
+            assert generated.is_file() and generated.read_bytes()[:4] == b'Xcur', f'Missing or invalid cursor alias Veyra-Obsidian/{alias}'
+        assert not (home / '.local/share/icons/Veyra-Obsidian').exists(), 'Xcursor must be installed in its standard ~/.icons search path'
         pearl = subprocess.run([sys.executable, str(ROOT / 'cursorctl.py'), 'apply', 'Veyra-Pearl', '24'], env=env, capture_output=True, text=True, timeout=30)
         assert pearl.returncode == 0, pearl.stderr or pearl.stdout
-        assert (home / '.local/share/icons/Veyra-Pearl/.veyra-cursor-revision').read_text().strip() == '2'
-        # Simulate the old theme left behind by 0.12.9; apply must rebuild it automatically.
-        marker = home / '.local/share/icons/Veyra-Obsidian/.veyra-cursor-revision'
-        marker.write_text('1\n', encoding='utf-8')
+        assert (home / '.icons/Veyra-Pearl/.veyra-cursor-revision').read_text().strip() == '3'
+        marker = home / '.icons/Veyra-Obsidian/.veyra-cursor-revision'
+        marker.write_text('2\n', encoding='utf-8')
         upgraded = subprocess.run([sys.executable, str(ROOT / 'cursorctl.py'), 'apply', 'Veyra-Obsidian', '24'], env=env, capture_output=True, text=True, timeout=30)
         assert upgraded.returncode == 0, upgraded.stderr or upgraded.stdout
-        assert marker.read_text().strip() == '2', 'Outdated cursor theme was not rebuilt'
+        assert marker.read_text().strip() == '3', 'Outdated cursor theme was not rebuilt'
+
+    cursorfx_spec = importlib.util.spec_from_file_location('veyra_cursorfx_test', ROOT / 'cursorfx.py')
+    cursorfx = importlib.util.module_from_spec(cursorfx_spec)
+    cursorfx_spec.loader.exec_module(cursorfx)
+    shake_samples = [(0.00, 0, 0), (0.05, 55, 0), (0.10, 112, 1),
+                     (0.15, 54, 0), (0.20, -8, 0), (0.25, 50, 1)]
+    steady_samples = [(i * 0.04, i * 10, 0) for i in range(8)]
+    assert cursorfx.detect_shake(shake_samples, 24), 'Quick back-and-forth pointer movement should trigger magnification'
+    assert not cursorfx.detect_shake(steady_samples, 24), 'Normal one-way pointer movement must not trigger magnification'
+    require(cursorfx.__doc__ or '', 'no overlay', 'real cursor magnification instead of pointer overlay')
 
     for name in ('veyra-aurora-light.jpg', 'veyra-aurora-dawn.jpg', 'veyra-aurora-night.jpg'):
         asset = ROOT / 'assets/wallpapers' / name
@@ -656,17 +674,17 @@ def main():
         assert parsed.getroot().tag.endswith('svg')
 
     install = (ROOT / 'install.sh').read_text(encoding='utf-8')
-    for fragment in ('veyra_wallpaper.py', 'veyra_images.py', 'wallpaperctl.py', 'updatectl.py', 'playerctl', 'veyra_widgets.py', 'veyra_wayland_shell.py', 'labwc', 'alacritty', 'wayland-sessions'):
+    for fragment in ('veyra_wallpaper.py', 'veyra_images.py', 'wallpaperctl.py', 'cursorfx.py', 'updatectl.py', 'playerctl', 'veyra_widgets.py', 'veyra_wayland_shell.py', 'labwc', 'alacritty', 'wayland-sessions'):
         require(install, fragment, f'installer {fragment}')
     uninstall = (ROOT / 'uninstall.sh').read_text(encoding='utf-8')
-    for fragment in ('wallpaperctl.py', 'veyra-wallpaper', 'veyra-images', 'veyra-wayland-shell', 'veyra-wayland-session'):
+    for fragment in ('wallpaperctl.py', '[c]ursorfx.py shake', 'veyra-wallpaper', 'veyra-images', 'veyra-wayland-shell', 'veyra-wayland-session'):
         require(uninstall, fragment, f'uninstaller {fragment}')
     workflow = (ROOT / '.github/workflows/validate.yml').read_text(encoding='utf-8')
     for fragment in ('wallpaperctl.py', 'veyra_wallpaper.py', 'veyra_images.py', 'veyra_widgets.py', 'veyra_wayland_shell.py', 'veyra-wayland-session', 'desktop-file-validate'):
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.10'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.11'
 
     # 0.12.9 lowers the dock content row slightly while keeping the window edge anchored.
     # Width and height remain unchanged; all dock controls move together.

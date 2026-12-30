@@ -14,7 +14,7 @@ jobs:
       - name: Install desktop-file validator
         run: sudo apt-get update && sudo apt-get install -y desktop-file-utils
       - name: Python syntax
-        run: python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py veyra_wayland_shell.py updatectl.py tests/smoke_test.py
+        run: python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py cursorfx.py tools/build_cursors.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py veyra_wayland_shell.py updatectl.py tests/smoke_test.py
       - name: Shell syntax
         run: bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher publish-release.sh
       - name: Validate X11 session entry

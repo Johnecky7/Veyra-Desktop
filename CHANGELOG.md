@@ -1,3 +1,11 @@
+## 0.12.11 — Cursor loading fix and shake-to-locate
+
+- Veyra now installs themes in `~/.icons`, a documented default Xcursor theme location on Ubuntu.
+- Removed runtime dependencies on `rsvg-convert` and `xcursorgen`. The release contains real, multi-size Xcursor binaries (24, 32, 48 and 64 px) for both Obsidian and Pearl, and validates each binary before installing the theme.
+- Added shake-to-locate for X11/Xfce. A deliberate, fast back-and-forth pointer movement briefly enlarges the actual system cursor and then restores its configured size. It uses no fullscreen overlay, cursor trail or tail.
+- Added a Preferences checkbox to enable or disable shake-to-locate. The helper is stopped cleanly when Veyra exits or the system cursor theme is selected.
+- Replaced fake renderer-based smoke tests with checks for real Xcursor headers, sizes, installation paths, and shake-detection behavior. Added `tools/build_cursors.py` so maintainers can reproducibly rebuild the shipped binaries from the SVG artwork.
+
 ## 0.12.10 — Clean Fedora-inspired cursor refresh
 
 - Reworked both Veyra cursor themes with a consistent Adwaita/Fedora-inspired silhouette: crisp high-contrast arrows, a readable link hand, text caret, busy/progress states, crosshair, move, resize and zoom cursors.

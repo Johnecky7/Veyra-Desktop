@@ -78,7 +78,7 @@ PY
 
 info "Instaluję pliki użytkownika Veyra $VERSION"
 mkdir -p "$APP_DIR" "$BIN_DIR" "$CONFIG_DIR" "$STATE_DIR" "$HOME/.cache"
-for filename in macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py \
+for filename in macdock.py panelctl.py shortcutctl.py cursorctl.py cursorfx.py pointerfxctl.py desktopctl.py \
   wallpaperctl.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_files.py \
   veyra_terminal.py veyra_forge.py veyra_widgets.py veyra_wayland_shell.py VERSION; do
   [[ -f "$SOURCE_DIR/$filename" ]] && install -m 755 "$SOURCE_DIR/$filename" "$APP_DIR/$filename"

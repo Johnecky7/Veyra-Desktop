@@ -25,7 +25,7 @@ Thanks for helping improve Veyra Shell!
 Run the complete static checks before submitting changes:
 
 ```bash
-python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py tests/smoke_test.py
+python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py cursorfx.py tools/build_cursors.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py tests/smoke_test.py
 bash -n install.sh uninstall.sh diagnose.sh
 python3 tests/smoke_test.py
 ```

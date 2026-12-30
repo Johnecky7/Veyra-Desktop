@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Veyra Desktop 0.12.9 — dock content lowered slightly within bottom-anchored shell."""
+"""Veyra Desktop 0.12.11 — cursor loading fix and shake-to-locate."""
 from __future__ import annotations
 
 import json
@@ -114,7 +114,7 @@ DEFAULT_SETTINGS = {
     "low_memory_mode": True,
     "weather_location": "", "weather_latitude": None, "weather_longitude": None,
     "weather_updated": 0, "weather_error": "", "cursor_theme": "Veyra-Obsidian", "cursor_v091_migrated": True,
-    "cursor_size": 24, "pointer_trail": False, "pointer_trail_length": 8,
+    "cursor_size": 24, "cursor_shake_to_locate": True, "pointer_trail": False, "pointer_trail_length": 8,
     "pointer_trail_intensity": 58, "forge_profile": "balanced",
     "forge_style": "dark", "update_repo": "Johnecky7/Veyra-Desktop", "update_auto_check": True,
     "update_last_check": 0, "update_later_version": "", "update_available_version": "", "update_cache": {},
@@ -4021,6 +4021,7 @@ class MacDockApp:
         self.minimize_overlay = MinimizeAnimation(self)
         self.launch_feedback = LaunchPointerAnimation(self)
         self.pointer_fx = None  # Fullscreen cursor overlays are disabled for input safety.
+        self.cursor_shake_process = None
         self.control_sock = None
         self.control_poll = None
         self.start_control_socket()
@@ -4380,13 +4381,62 @@ class MacDockApp:
         threading.Thread(target=worker, daemon=True, name="VeyraCursorApply").start()
         return False
 
+    def _stop_cursor_shake_monitor(self):
+        """Stop the pointer watcher; its finally block restores the normal size."""
+        process = getattr(self, "cursor_shake_process", None)
+        self.cursor_shake_process = None
+        if process is None or process.poll() is not None:
+            return
+        try:
+            process.terminate()
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+        except OSError:
+            pass
+
+    def _sync_cursor_shake_monitor(self, theme):
+        """Start shake-to-locate only for Veyra Xcursor themes in an X11 session."""
+        self._stop_cursor_shake_monitor()
+        if not self.settings.get("cursor_shake_to_locate", True):
+            return
+        if theme not in ("Veyra-Obsidian", "Veyra-Pearl"):
+            return
+        session_type = str(os.environ.get("XDG_SESSION_TYPE", "x11")).lower()
+        if session_type != "x11" or not os.environ.get("DISPLAY"):
+            return
+        helper = DATA_DIR / "cursorfx.py"
+        if not helper.is_file():
+            print("Veyra: brakuje cursorfx.py; efekt potrząśnięcia kursorem jest wyłączony.", file=sys.stderr)
+            return
+        try:
+            base_size = max(18, min(48, int(self.settings.get("cursor_size", 24))))
+            magnified_size = min(64, max(base_size + 10, round(base_size * 1.8)))
+            self.cursor_shake_process = subprocess.Popen(
+                [sys.executable, str(helper), "shake", "--base-size", str(base_size),
+                 "--magnified-size", str(magnified_size)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+        except (OSError, TypeError, ValueError) as exc:
+            self.cursor_shake_process = None
+            print(f"Veyra: nie udało się uruchomić powiększania kursora: {exc}", file=sys.stderr)
+
     def _cursor_apply_finished(self, theme, result_code, error_text=""):
         self._cursor_apply_running = False
-        if result_code != 0 and not getattr(self, "_shutdown_started", False):
-            print(f"Veyra: nie udało się zastosować kursora {theme}: {error_text or 'błąd helpera'}", file=sys.stderr)
         if self._cursor_apply_pending and not getattr(self, "_shutdown_started", False):
             self._cursor_apply_pending = False
             self._apply_cursor_settings_async()
+            return False
+        if result_code != 0 and not getattr(self, "_shutdown_started", False):
+            self._stop_cursor_shake_monitor()
+            print(f"Veyra: nie udało się zastosować kursora {theme}: {error_text or 'błąd helpera'}", file=sys.stderr)
+        elif not getattr(self, "_shutdown_started", False):
+            self._sync_cursor_shake_monitor(theme)
         return False
 
     def reload_settings(self):
@@ -5797,6 +5847,15 @@ class MacDockApp:
         cursor_size.set_value(float(self.settings.get("cursor_size", 24)))
         cursor_size_row.pack_end(cursor_size, False, False, 0)
         panel_page.pack_start(cursor_size_row, False, False, 0)
+        cursor_shake = Gtk.CheckButton(label="Powiększ kursor po szybkim potrząśnięciu")
+        cursor_shake.set_active(bool(self.settings.get("cursor_shake_to_locate", True)))
+        panel_page.pack_start(cursor_shake, False, False, 0)
+        cursor_shake_hint = Gtk.Label(
+            label="Szybko porusz wskaźnikiem w lewo i prawo — powiększy się na chwilę. Bez ogonka i dodatkowej nakładki.",
+            xalign=0, wrap=True,
+        )
+        cursor_shake_hint.get_style_context().add_class("popover-subtitle")
+        panel_page.pack_start(cursor_shake_hint, False, False, 0)
         forge_button = Gtk.Button(label="Otwórz Veyra Forge · modyfikacje systemu")
         forge_button.get_style_context().add_class("popover-action")
         forge_button.connect("clicked", lambda *_: (dialog.response(Gtk.ResponseType.CANCEL), launch_detached(["veyra-forge"])))
@@ -5857,6 +5916,7 @@ class MacDockApp:
                 "pointer_trail": False,
                 "cursor_theme": cursor_combo.get_active_id() or "system",
                 "cursor_size": int(cursor_size.get_value()),
+                "cursor_shake_to_locate": bool(cursor_shake.get_active()),
                 "dock_hide_delay_ms": int(delay.get_value()),
                 "animation_ms": int(anim.get_value()),
                 "dock_auto_hide": auto_hide.get_active(),
@@ -5915,6 +5975,8 @@ class MacDockApp:
         if getattr(self, "_shutdown_started", False):
             return
         self._shutdown_started = True
+        # Restore the normal cursor size before returning control to XFCE.
+        self._stop_cursor_shake_monitor()
         # First stop all periodic work so no callback touches a destroyed widget.
         self.close_control_socket()
         for source_name in ("_update_timer", "_update_periodic_source"):

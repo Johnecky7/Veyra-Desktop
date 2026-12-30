@@ -36,7 +36,7 @@ jobs:
 
       - name: Run project validation
         run: |
-          python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py veyra_wayland_shell.py updatectl.py tests/smoke_test.py
+          python -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py cursorfx.py tools/build_cursors.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py veyra_widgets.py veyra_wayland_shell.py updatectl.py tests/smoke_test.py
           bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher veyra-wayland-session publish-release.sh assets/veyra-wayland/autostart
           test -x veyra-session
           test -x veyra-session-launcher

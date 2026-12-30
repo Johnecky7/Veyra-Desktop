@@ -1,21 +1,29 @@
-# Veyra Desktop 0.12.10 — Cursor refresh (Xorg maintenance update)
+# Veyra Desktop 0.12.11 — Cursor loading fix and shake-to-locate (Xorg maintenance update)
 
-Veyra Desktop 0.12.10 refreshes the built-in **Veyra Obsidian** and **Veyra Pearl** Xcursor themes with a clean, high-contrast visual style inspired by Fedora's Adwaita desktop cursors. The pointer set includes matching arrow, link hand, text, wait/progress, help, crosshair, move, resize and zoom states. The cursors are static: no pointer trail, cursor tail or fullscreen pointer overlay is added.
+Veyra Desktop 0.12.11 fixes cursor theme installation and adds **shake-to-locate**. The built-in **Veyra Obsidian** and **Veyra Pearl** themes use a clean, high-contrast visual style inspired by Fedora's Adwaita desktop cursors. The pointer set includes matching arrow, link hand, text, wait/progress, help, crosshair, move, resize and zoom states. The cursors are static: no pointer trail, cursor tail or fullscreen pointer overlay is added.
 
-On the first shell start after updating, Veyra detects an older cursor-theme revision, rebuilds the selected per-user theme from the bundled SVG artwork and applies the theme selected in Preferences. The other cursor variant is built when selected. The rest of the user's settings are preserved. If `rsvg-convert` or `xcursorgen` is unavailable, Veyra keeps the existing cursor rather than installing an incomplete theme.
+The previous cursor updater depended on optional `rsvg-convert` and `xcursorgen` tools being present on each computer; when either was missing, it skipped building the cursor themes. This release ships validated Xcursor binaries at 24, 32, 48 and 64 px and installs them in `~/.icons`, a documented default Xcursor theme path for Ubuntu, so users do not need build tools just to activate the cursor theme.
+
+When **Powiększ kursor po szybkim potrząśnięciu** is enabled in Preferences, a quick back-and-forth pointer movement briefly enlarges the real Xcursor and then restores the selected size. This works in the supported X11/XFCE maintenance session; it does not draw an overlay or leave a trail. The helper is disabled automatically when the system cursor theme is selected or Veyra exits.
 
 ## Existing Xorg users — update through Veyra Update Center
 
-Open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.10. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and assets, and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
+Open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.11. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and assets, and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
 
 Do **not** run `install.sh` from this archive for this Xorg maintenance update. The included root installer belongs to the experimental 0.12.0 Wayland preview and registers a separate labwc session.
 
+## What's changed in 0.12.11
+
+- Installs themes in `~/.icons`, a documented default Xcursor theme location on Ubuntu.
+- Ships ready-to-use multi-size Xcursor files; installing or updating a cursor theme no longer depends on local SVG renderer/compiler packages.
+- Adds shake-to-locate: move the pointer quickly back and forth to enlarge it for a moment, with a timed return to the selected size.
+- Adds a Preferences toggle for the effect. No pointer tail, trail, animation echo or fullscreen overlay is created.
+
 ## What's changed in 0.12.10
 
-- Reworked both cursor themes with a consistent Adwaita/Fedora-inspired silhouette: crisp high-contrast arrows, a readable link hand, text caret, wait/progress states, help, crosshair, move, resize and zoom cursors.
-- Removed the paw cursor and mapped common Xcursor aliases to their matching pointer shapes.
-- Added automatic cursor-theme revision detection and a one-time migration that explicitly disables legacy pointer-trail settings.
-- Cursor artwork is rebuilt in a staging directory and only replaces the previous theme after a successful build.
+- Reworked both cursor themes with a consistent Adwaita/Fedora-inspired silhouette and mapped common Xcursor aliases to their matching pointer shapes.
+- Removed the paw cursor and added automatic cursor-theme revision detection.
+- Added a one-time migration that explicitly disables legacy pointer-trail settings.
 
 ## Previous maintenance notes
 
@@ -48,7 +56,7 @@ The existing Xorg dock was widened from a 680 px cap to 760 px. Its height, bott
 
 - Ubuntu/Debian-family desktop with Xorg/X11 and XFCE services; the original Veyra Xorg shell uses GTK 3, PyGObject, Cairo, libwnck and XFCE utilities.
 - `playerctl` is needed for music metadata and playback controls.
-- Cursor artwork compilation uses `rsvg-convert` and `xcursorgen`; missing optional tools do not block the rest of the shell.
+- Cursor themes use bundled Xcursor binaries; no cursor build tools are required on the user's machine. Maintainers can regenerate them with `python3 tools/build_cursors.py` after installing the optional build-time dependencies `cairosvg` and `Pillow`.
 - Network access is needed for weather, IP geolocation/public-IP lookup and GitHub update checks.
 - `XDG_SESSION_TYPE` must be `x11`. The regular XFCE session remains available as a fallback.
 
@@ -61,7 +69,7 @@ The public repository is [Johnecky7/Veyra-Desktop](https://github.com/Johnecky7/
 ## Local validation
 
 ```bash
-python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py veyra_wayland_shell.py tests/smoke_test.py
+python3 -m py_compile macdock.py panelctl.py shortcutctl.py cursorctl.py cursorfx.py tools/build_cursors.py pointerfxctl.py desktopctl.py wallpaperctl.py veyra_files.py veyra_terminal.py veyra_forge.py veyra_wallpaper.py veyra_images.py updatectl.py veyra_widgets.py veyra_wayland_shell.py tests/smoke_test.py
 bash -n install.sh uninstall.sh diagnose.sh register-session.sh veyra-session veyra-session-launcher veyra-wayland-session publish-release.sh
 python3 tests/smoke_test.py
 ```
