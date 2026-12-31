@@ -151,6 +151,7 @@ button.workspace-action:hover { background: rgba(255,255,255,.55); border-color:
 button.dock-item { background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 0 1px; min-width: 30px; min-height: 32px; box-shadow: none; }
 button.dock-item.drop-target { background: rgba(117,157,216,.30); border-color: rgba(95,137,198,.72); }
 button.dock-item.minimize-flash { background: rgba(117,157,216,.24); border-color: rgba(95,137,198,.55); }
+button.dock-item.launch-flash { background: rgba(90,137,205,.28); border-color: rgba(78,123,190,.68); }
 button.dock-item:hover { background: rgba(255,255,255,.42); border-color: rgba(255,255,255,.62); }
 button.dock-item.active-app { background: rgba(255,255,255,.38); border-color: rgba(255,255,255,.58); }
 button.dock-item image { -gtk-icon-shadow: 0 3px 8px rgba(0,0,0,.24); }
@@ -265,6 +266,7 @@ button.workspace-action:hover { background: rgba(255,255,255,.13); border-color:
 button.dock-item { background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 0 1px; min-width: 30px; min-height: 32px; box-shadow: none; }
 button.dock-item.drop-target { background: rgba(122,159,216,.27); border-color: rgba(164,190,230,.65); }
 button.dock-item.minimize-flash { background: rgba(122,159,216,.22); border-color: rgba(164,190,230,.48); }
+button.dock-item.launch-flash { background: rgba(122,159,216,.25); border-color: rgba(164,190,230,.58); }
 button.dock-item:hover { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.18); }
 button.dock-item.active-app { background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.18); }
 button.dock-item image { -gtk-icon-shadow: 0 3px 9px rgba(0,0,0,.50); }
@@ -840,6 +842,25 @@ def version_key_safe(value):
     except Exception:
         return None
 
+def group_windows_by_workspace(windows, workspace_count, allowed_types):
+    """Group eligible Wnck windows in one pass instead of rescanning per workspace."""
+    count = max(0, int(workspace_count))
+    grouped = [[] for _ in range(count)]
+    for window in windows or ():
+        try:
+            if window.is_skip_tasklist() or window.get_window_type() not in allowed_types:
+                continue
+            workspace = window.get_workspace()
+            if workspace is None:
+                continue
+            index = int(workspace.get_number())
+            if 0 <= index < count:
+                grouped[index].append(window)
+        except Exception:
+            continue
+    return grouped
+
+
 class WorkspaceTransition:
     """Animate workspace feedback inside the existing panels only.
 
@@ -914,6 +935,8 @@ class WorkspaceSwitcher(Gtk.Box):
         self.last_active = None
         self._refresh_source = None
         self._workspace_action_pending = False
+        self._render_signature = None
+        self.more_button = None
         screen = app.wnck_screen
         for signal_name in ("active-workspace-changed", "workspace-created", "workspace-destroyed", "window-opened", "window-closed"):
             screen.connect(signal_name, self.schedule_refresh)
@@ -931,46 +954,85 @@ class WorkspaceSwitcher(Gtk.Box):
         return False
 
     def refresh(self, *_args):
+        spaces = list(self.app.wnck_screen.get_workspaces() or [])
+        active = self.app.wnck_screen.get_active_workspace()
+        all_windows = self.app.wnck_screen.get_windows() or []
+        allowed_types = (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG, Wnck.WindowType.UTILITY)
+        windows_by_workspace = group_windows_by_workspace(all_windows, len(spaces), allowed_types)
+
+        workspace_data = []
+        for index, workspace in enumerate(spaces):
+            workspace_name = workspace.get_name() or f"Pulpit {index + 1}"
+            wins = windows_by_workspace[index]
+            window_ids = []
+            for win in wins:
+                try:
+                    window_ids.append(int(win.get_xid()))
+                except Exception:
+                    window_ids.append(id(win))
+            workspace_data.append((workspace, workspace_name, wins, tuple(window_ids)))
+
+        signature = tuple((name, ids) for _workspace, name, _wins, ids in workspace_data)
+        active_changed = active is not None and active != self.last_active
+        self.last_active = active
+        active_index = None
+        if active is not None:
+            try:
+                active_index = int(active.get_number())
+            except Exception:
+                active_index = None
+
+        # A workspace switch does not change window membership. Reuse the
+        # existing GTK tree and only toggle the active class/menu in that case.
+        if signature == self._render_signature and len(self.buttons) == len(spaces):
+            for index, button in enumerate(self.buttons):
+                is_active = index == active_index
+                context = button.get_style_context()
+                was_active = context.has_class("active")
+                if is_active != was_active:
+                    if is_active:
+                        context.add_class("active")
+                        if active_changed and not self.app.settings.get("reduced_motion"):
+                            self._animate_active(button)
+                    else:
+                        context.remove_class("active")
+            if self.more_button is not None:
+                self.more_button.set_sensitive(bool(spaces) and not self._workspace_action_pending)
+                if spaces and active_index is not None:
+                    self.more_button.set_popup(self._build_workspace_menu(active_index))
+            return False
+
+        self._render_signature = signature
         for child in self.get_children():
             self.remove(child)
         self.buttons = []
-        spaces = self.app.wnck_screen.get_workspaces() or []
-        active = self.app.wnck_screen.get_active_workspace()
-        all_windows = self.app.wnck_screen.get_windows() or []
-        active_changed = active is not None and active != self.last_active
-        self.last_active = active
-        for index, workspace in enumerate(spaces):
+        self.more_button = None
+        scale = self.app.dock_scale_factor()
+
+        for index, (workspace, workspace_name, wins, _window_ids) in enumerate(workspace_data):
             button = Gtk.Button()
             button.set_relief(Gtk.ReliefStyle.NONE)
-            scale = self.app.dock_scale_factor()
             button.set_size_request(max(20, round(26 * scale)), max(22, round(28 * scale)))
             button.get_style_context().add_class("workspace-card")
-            if workspace == active:
+            if index == active_index:
                 button.get_style_context().add_class("active")
                 if active_changed and not self.app.settings.get("reduced_motion"):
                     self._animate_active(button)
+
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             number = Gtk.Label(label=str(index + 1))
             number.get_style_context().add_class("workspace-number")
             box.pack_start(number, False, False, 0)
             mini = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=1)
             mini.get_style_context().add_class("workspace-mini")
-            wins = []
-            for window in all_windows:
-                try:
-                    if window.is_skip_tasklist() or window.get_workspace() != workspace:
-                        continue
-                    if window.get_window_type() not in (Wnck.WindowType.NORMAL, Wnck.WindowType.DIALOG, Wnck.WindowType.UTILITY):
-                        continue
-                    wins.append(window)
-                except Exception:
-                    continue
             for win in wins[:3]:
                 try:
                     pix = win.get_mini_icon() or win.get_icon()
                     if pix:
                         size = max(8, round(11 * scale))
-                        mini.pack_start(Gtk.Image.new_from_pixbuf(pix.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)), False, False, 0)
+                        mini.pack_start(Gtk.Image.new_from_pixbuf(
+                            pix.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+                        ), False, False, 0)
                 except Exception:
                     pass
             if len(wins) > 3:
@@ -979,8 +1041,9 @@ class WorkspaceSwitcher(Gtk.Box):
                 mini.pack_start(Gtk.Label(label="·"), False, False, 0)
             box.pack_start(mini, False, False, 0)
             button.add(box)
-            workspace_name = workspace.get_name() or f"Pulpit {index + 1}"
-            button.set_tooltip_text(f"{workspace_name} · {len(wins)} otwartych okien · kliknij, aby przełączyć; prawy klik otwiera opcje")
+            button.set_tooltip_text(
+                f"{workspace_name} · {len(wins)} otwartych okien · kliknij, aby przełączyć; prawy klik otwiera opcje"
+            )
             button.connect("clicked", lambda _b, ws=workspace: ws.activate(wnck_timestamp()))
             button.connect("button-press-event", self._button_press, index)
             setup_reorder_drag(
@@ -1006,8 +1069,9 @@ class WorkspaceSwitcher(Gtk.Box):
         more.get_style_context().add_class("workspace-action")
         more.set_tooltip_text("Opcje aktywnego obszaru roboczego")
         more.set_sensitive(bool(spaces) and not self._workspace_action_pending)
-        if spaces:
-            more.set_popup(self._build_workspace_menu(self.app._workspace_index()))
+        if spaces and active_index is not None:
+            more.set_popup(self._build_workspace_menu(active_index))
+        self.more_button = more
         self.pack_start(more, False, False, 0)
         self.show_all()
 
@@ -1200,6 +1264,8 @@ class DockIcon(Gtk.Button):
         self.hover = False
         self.anim_started = 0.0
         self._animation_source = None
+        self._launch_pulse_source = None
+        self._active_state = None
         self.set_relief(Gtk.ReliefStyle.NONE)
         self.get_style_context().add_class("dock-item")
         self.set_tooltip_text(item.get("name", "Aplikacja"))
@@ -1298,6 +1364,29 @@ class DockIcon(Gtk.Button):
             return False
         self._minimize_pulse_source = GLib.timeout_add(230, clear_flash)
 
+    def pulse_launch(self):
+        """Show launch feedback on the pinned icon without moving a window."""
+        if self.app.settings.get("reduced_motion"):
+            return
+        if self._launch_pulse_source:
+            remove_glib_source(self._launch_pulse_source)
+        context = self.get_style_context()
+        context.add_class("launch-flash")
+
+        def clear_flash():
+            if self.get_parent() is not None:
+                context.remove_class("launch-flash")
+            self._launch_pulse_source = None
+            return False
+
+        self._launch_pulse_source = GLib.timeout_add(260, clear_flash)
+
+    def clear_launch_pulse(self):
+        if self._launch_pulse_source:
+            remove_glib_source(self._launch_pulse_source)
+            self._launch_pulse_source = None
+        self.get_style_context().remove_class("launch-flash")
+
     def _button_press(self, _widget, event):
         if event.button == 3:
             self._context_menu(event)
@@ -1312,6 +1401,10 @@ class DockIcon(Gtk.Button):
         self.app.activate_or_launch(self.item)
 
     def set_active(self, active: bool):
+        active = bool(active)
+        if self._active_state is active:
+            return
+        self._active_state = active
         context = self.get_style_context()
         if active:
             context.add_class("active-app")
@@ -3081,8 +3174,7 @@ class LauncherOverlay(Gtk.Window):
     def _launch_app(self, _button, info):
         try:
             info.launch([], None)
-            icon = info.get_icon()
-            self.app.launch_feedback.play(icon if icon else "application-x-executable")
+            self.app.launch_feedback.play(info)
         except Exception as exc:
             self.app.notify(f"Nie udało się uruchomić {info.get_name()}: {exc}")
         self.hide()
@@ -3724,151 +3816,71 @@ class MinimizeAnimation:
         self.hide()
 
 
-class LaunchPointerAnimation(Gtk.Window):
-    """A tiny, transparent, click-through app-icon hop beside the X11 pointer."""
-    ICON_SIZE = 18  # Smaller than the usual 24 px cursor.
-    WINDOW_SIZE = 22
+class LaunchPointerAnimation:
+    """Brief dock-local launch feedback; never creates a cursor-following window."""
 
     def __init__(self, app):
-        super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.app = app
-        self.set_name("veyra-launch-feedback")
-        self.set_title("Veyra Launch Feedback")
-        self.set_decorated(False)
-        self.set_resizable(False)
-        self.set_keep_above(True)
-        self.set_skip_taskbar_hint(True)
-        self.set_skip_pager_hint(True)
-        self.set_type_hint(Gdk.WindowTypeHint.TOOLTIP)
-        self.set_accept_focus(False)
-        self.set_focus_on_map(False)
-        self.set_app_paintable(True)
 
-        # An RGBA visual plus a transparent CSS style leaves only the icon visible.
-        screen = self.get_screen()
-        visual = screen.get_rgba_visual() if screen else None
-        if visual is not None:
-            self.set_visual(visual)
-        css = Gtk.CssProvider()
-        css.load_from_data(b"""
-            window#veyra-launch-feedback,
-            window#veyra-launch-feedback.background {
-                background-color: transparent;
-                background-image: none;
-                border-width: 0;
-                box-shadow: none;
-            }
-            window#veyra-launch-feedback image {
-                background-color: transparent;
-                background-image: none;
-                padding: 0;
-            }
-        """)
-        if screen is not None:
-            Gtk.StyleContext.add_provider_for_screen(
-                screen, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1
-            )
-        self._css_provider = css
-
-        # Keep the image directly on the RGBA toplevel so no themed tile is painted.
-        self.image = Gtk.Image()
-        self.image.set_pixel_size(self.ICON_SIZE)
-        self.image.set_halign(Gtk.Align.CENTER)
-        self.image.set_valign(Gtk.Align.CENTER)
-        self.add(self.image)
-        self.set_default_size(self.WINDOW_SIZE, self.WINDOW_SIZE)
-        self.set_size_request(self.WINDOW_SIZE, self.WINDOW_SIZE)
-        self._source = None
-        self._started = 0.0
+    @staticmethod
+    def _normalise(value):
+        text = str(value or "").strip().casefold()
+        if text.endswith(".desktop"):
+            text = text[:-8]
+        return text.replace("_", "-").replace(" ", "-")
 
     @classmethod
-    def _small_pixbuf(cls, pixbuf):
-        """Scale an icon down while preserving its alpha channel and aspect ratio."""
-        if pixbuf is None:
-            return None
-        width, height = pixbuf.get_width(), pixbuf.get_height()
-        largest = max(width, height)
-        if largest <= cls.ICON_SIZE:
-            return pixbuf
-        scale = cls.ICON_SIZE / float(largest)
-        target_width = max(1, int(round(width * scale)))
-        target_height = max(1, int(round(height * scale)))
-        return pixbuf.scale_simple(target_width, target_height, GdkPixbuf.InterpType.BILINEAR)
+    def _tokens(cls, target):
+        values = []
+        if isinstance(target, dict):
+            values.extend((target.get("desktop_id"), target.get("name"), target.get("icon")))
+            command = target.get("command", [])
+            values.extend(command if isinstance(command, (list, tuple)) else [command])
+            matches = target.get("match", [])
+            values.extend(matches if isinstance(matches, (list, tuple)) else [matches])
+        elif isinstance(target, str):
+            values.append(target)
+        else:
+            for getter in ("get_id", "get_name"):
+                try:
+                    values.append(getattr(target, getter)())
+                except Exception:
+                    pass
+        return {token for token in (cls._normalise(value) for value in values) if token}
 
-    def play(self, icon_name="application-x-executable"):
+    def play(self, target):
         if (not self.app.settings.get("launch_animation", True)
                 or self.app.settings.get("reduced_motion", False)
                 or getattr(self.app, "_shutdown_started", False)
                 or getattr(self.app, "_fullscreen_suppressed", False)):
             return
-        self.stop()
-        if isinstance(icon_name, str):
-            pixbuf = icon_pixbuf(icon_name or "application-x-executable", 32)
-        else:
-            pixbuf = app_icon_pixbuf(icon_name, 32)
-        pixbuf = self._small_pixbuf(pixbuf)
-        if pixbuf is not None:
-            self.image.set_from_pixbuf(pixbuf)
-        else:
-            self.image.set_from_icon_name("application-x-executable", Gtk.IconSize.MENU)
-
-        self.set_opacity(1.0)
-        try:
-            display = Gdk.Display.get_default()
-            seat = display.get_default_seat() if display else None
-            pointer = seat.get_pointer() if seat else None
-            if pointer is None:
-                return
-            _screen, x, y = pointer.get_position()
-            # Keep the 18 px glyph close to, but not on top of, the cursor hotspot.
-            self.move(int(x + 10), int(y - 26))
-            self.show_all()
-            window = self.get_window()
-            if window is None or not hasattr(window, "set_pass_through"):
-                self.hide()
-                return
-            window.set_pass_through(True)
-        except Exception:
-            self.hide()
+        dock = getattr(self.app, "dock", None)
+        if dock is None:
             return
-        self._started = time.monotonic()
-        self._source = GLib.timeout_add(40, self._tick)
 
-    def _tick(self):
-        if getattr(self.app, "_shutdown_started", False):
-            self.stop()
-            return False
-        elapsed = time.monotonic() - self._started
-        duration = 0.68
-        progress = min(1.0, elapsed / duration)
-        try:
-            display = Gdk.Display.get_default()
-            seat = display.get_default_seat() if display else None
-            pointer = seat.get_pointer() if seat else None
-            if pointer is None:
-                self.stop()
-                return False
-            _screen, x, y = pointer.get_position()
-            # One quiet lift, a short hold at the top, then fade. The old
-            # three-cycle sine bounced repeatedly and looked noisy beside the dock.
-            hop_progress = min(1.0, progress / .40)
-            lift = 7.0 * (1.0 - pow(1.0 - hop_progress, 3.0))
-            self.move(int(x + 10), int(y - 26 - lift))
-            fade_progress = max(0.0, (progress - .78) / .22)
-            self.set_opacity(max(0.0, 1.0 - fade_progress))
-        except Exception:
-            self.stop()
-            return False
-        if progress >= 1.0:
-            self.stop()
-            return False
-        return True
+        matched = None
+        if isinstance(target, dict):
+            try:
+                target_key = self.app.launcher_key(target)
+                matched = next((icon for icon in dock.icons
+                                if icon.item is target or self.app.launcher_key(icon.item) == target_key), None)
+            except Exception:
+                matched = None
+
+        if matched is None:
+            wanted = self._tokens(target)
+            if wanted:
+                for icon in dock.icons:
+                    if wanted.intersection(self._tokens(icon.item)):
+                        matched = icon
+                        break
+        if matched is not None:
+            matched.pulse_launch()
 
     def stop(self):
-        if self._source:
-            remove_glib_source(self._source)
-            self._source = None
-        self.hide()
+        dock = getattr(self.app, "dock", None)
+        for icon in getattr(dock, "icons", []):
+            icon.clear_launch_pulse()
 
 
 class MacDockApp:
@@ -4416,12 +4428,15 @@ class MacDockApp:
         try:
             base_size = max(18, min(48, int(self.settings.get("cursor_size", 24))))
             magnified_size = min(64, max(base_size + 10, round(base_size * 1.8)))
-            self.cursor_shake_process = subprocess.Popen(
-                [sys.executable, str(helper), "shake", "--base-size", str(base_size),
-                 "--magnified-size", str(magnified_size)],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                close_fds=True,
-            )
+            log_dir = Path.home() / ".cache" / "veyra-shell"
+            log_dir.mkdir(parents=True, exist_ok=True)
+            with (log_dir / "cursorfx.log").open("a", encoding="utf-8") as log_stream:
+                self.cursor_shake_process = subprocess.Popen(
+                    [sys.executable, str(helper), "shake", "--base-size", str(base_size),
+                     "--magnified-size", str(magnified_size)],
+                    stdin=subprocess.DEVNULL, stdout=log_stream, stderr=subprocess.STDOUT,
+                    close_fds=True,
+                )
         except (OSError, TypeError, ValueError) as exc:
             self.cursor_shake_process = None
             print(f"Veyra: nie udało się uruchomić powiększania kursora: {exc}", file=sys.stderr)
@@ -4972,7 +4987,7 @@ class MacDockApp:
             return
         try:
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            self.launch_feedback.play(item.get("icon", "application-x-executable"))
+            self.launch_feedback.play(item)
         except FileNotFoundError:
             self.notify(f"Nie znaleziono polecenia: {command[0]}")
         except Exception as exc:
@@ -5977,6 +5992,8 @@ class MacDockApp:
         self._shutdown_started = True
         # Restore the normal cursor size before returning control to XFCE.
         self._stop_cursor_shake_monitor()
+        if getattr(self, "launch_feedback", None) is not None:
+            self.launch_feedback.stop()
         # First stop all periodic work so no callback touches a destroyed widget.
         self.close_control_socket()
         for source_name in ("_update_timer", "_update_periodic_source"):
@@ -5988,10 +6005,11 @@ class MacDockApp:
         if minimize_controller is not None:
             minimize_controller.destroy()
         for icon in getattr(getattr(self, "dock", None), "icons", []):
-            source_id = getattr(icon, "_minimize_pulse_source", None)
-            if source_id:
-                remove_glib_source(source_id)
-                icon._minimize_pulse_source = None
+            for source_attr in ("_minimize_pulse_source", "_launch_pulse_source"):
+                source_id = getattr(icon, source_attr, None)
+                if source_id:
+                    remove_glib_source(source_id)
+                    setattr(icon, source_attr, None)
         for window_name in (
             "launcher_overlay", "overview", "window_switcher", "transition",
             "minimize_overlay", "topbar", "dock", "pointer_fx",

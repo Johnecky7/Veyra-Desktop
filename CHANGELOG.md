@@ -1,3 +1,12 @@
+## 0.12.12 — Cursor stability and desktop performance
+
+- Removed the floating launch-feedback toplevel that tracked the pointer and was repositioned every 40 ms. Launch feedback now briefly highlights the matching dock icon without creating or moving an extra window.
+- Grouped Wnck windows by workspace in one pass. Workspace switching reuses existing GTK workspace buttons and mini-icons when their membership is unchanged, rather than tearing down and rebuilding the complete widget tree.
+- Avoided redundant dock icon active-state updates when the state has not changed.
+- Improved shake-to-locate detection thresholds while retaining direction-change and movement-extent checks; vertical shakes are supported. Pointer polling is adaptive: faster while moving, slower while idle.
+- Added a persistent diagnostic log for shake-to-locate at `~/.cache/veyra-shell/cursorfx.log`.
+- Expanded smoke tests for shake directions, moderate movement, workspace grouping and the absence of a pointer-following launch window.
+
 ## 0.12.11 — Cursor loading fix and shake-to-locate
 
 - Veyra now installs themes in `~/.icons`, a documented default Xcursor theme location on Ubuntu.

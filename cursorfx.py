@@ -15,30 +15,42 @@ from typing import Iterable
 
 RUNNING = True
 POLL_SECONDS = 0.025
-WINDOW_SECONDS = 0.52
-MAGNIFY_SECONDS = 0.85
+MOTION_POLL_SECONDS = 0.012
+ACTIVE_MOTION_SECONDS = 0.46
+WINDOW_SECONDS = 0.64
+MAGNIFY_SECONDS = 0.95
 
 
 def detect_shake(samples: Iterable[tuple[float, int, int]], base_size: int = 24) -> bool:
-    """Detect a quick, deliberate back-and-forth motion on the dominant axis."""
+    """Detect deliberate horizontal or vertical shake without reacting to straight motion."""
     points = list(samples)
-    if len(points) < 5 or points[-1][0] - points[0][0] > WINDOW_SECONDS:
+    if len(points) < 5:
         return False
-    deltas = [(points[i][1] - points[i - 1][1], points[i][2] - points[i - 1][2])
-              for i in range(1, len(points))]
-    total_x = sum(abs(dx) for dx, _ in deltas)
-    total_y = sum(abs(dy) for _, dy in deltas)
+    elapsed = points[-1][0] - points[0][0]
+    if elapsed < 0 or elapsed > WINDOW_SECONDS:
+        return False
+
+    deltas = [
+        (points[index][1] - points[index - 1][1], points[index][2] - points[index - 1][2])
+        for index in range(1, len(points))
+    ]
+    total_x = sum(abs(dx) for dx, _dy in deltas)
+    total_y = sum(abs(dy) for _dx, dy in deltas)
     axis = 0 if total_x >= total_y else 1
     movements = [delta[axis] for delta in deltas]
     path = sum(abs(value) for value in movements)
-    signs = [1 if value > 0 else -1 for value in movements if abs(value) >= 4]
-    reversals = sum(1 for left, right in zip(signs, signs[1:]) if left != right)
+    dead_zone = max(4, int(base_size * 0.15))
+    signs = [1 if value > 0 else -1 for value in movements if abs(value) >= dead_zone]
+    reversals = sum(left != right for left, right in zip(signs, signs[1:]))
     coordinates = [point[1 + axis] for point in points]
     extent = max(coordinates) - min(coordinates)
+
+    # A couple of clear direction changes are required, but the path/extent
+    # thresholds are intentionally lower than the original 0.12.11 values.
     return (
-        path >= max(145, int(base_size * 5.8))
+        path >= max(96, int(base_size * 4.0))
         and reversals >= 2
-        and extent >= max(38, int(base_size * 1.55))
+        and extent >= max(30, int(base_size * 1.2))
     )
 
 
@@ -127,31 +139,49 @@ def run_shake_monitor(base_size: int, magnified_size: int) -> int:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
     parent_pid = os.getppid()
-    samples: deque[tuple[float, int, int]] = deque(maxlen=32)
+    samples: deque[tuple[float, int, int]] = deque(maxlen=48)
     previous: tuple[int, int] | None = None
     active_until = 0.0
     last_trigger = 0.0
+    motion_until = 0.0
     magnified = False
-    _set_cursor_size(base_size)
+    if not _set_cursor_size(base_size):
+        pointer.close()
+        print("Nie udało się ustawić bazowego rozmiaru kursora przez xfconf-query.", file=sys.stderr)
+        return 1
+    print(
+        f"Veyra shake-to-locate aktywny: {base_size}px -> {magnified_size}px; adaptive pointer polling.",
+        flush=True,
+    )
     try:
         while RUNNING and os.getppid() == parent_pid:
             started = time.monotonic()
             position = pointer.position()
-            if position is not None:
-                if previous != position:
-                    samples.append((started, position[0], position[1]))
-                    previous = position
-                while samples and started - samples[0][0] > WINDOW_SECONDS:
-                    samples.popleft()
-                if started - last_trigger >= 0.65 and detect_shake(samples, base_size):
-                    last_trigger = started
-                    active_until = started + MAGNIFY_SECONDS
-                    if not magnified:
-                        magnified = _set_cursor_size(magnified_size)
-                if magnified and started >= active_until:
-                    _set_cursor_size(base_size)
-                    magnified = False
-            time.sleep(max(0.002, POLL_SECONDS - (time.monotonic() - started)))
+            if position is not None and previous != position:
+                samples.append((started, position[0], position[1]))
+                previous = position
+                motion_until = started + ACTIVE_MOTION_SECONDS
+
+            while samples and started - samples[0][0] > WINDOW_SECONDS:
+                samples.popleft()
+
+            if started - last_trigger >= 0.55 and detect_shake(samples, base_size):
+                last_trigger = started
+                active_until = started + MAGNIFY_SECONDS
+                if not magnified:
+                    magnified = _set_cursor_size(magnified_size)
+                    if magnified:
+                        print("Wykryto potrząśnięcie — powiększono kursor.", flush=True)
+                    else:
+                        print("Nie udało się powiększyć kursora przez xfconf-query.", file=sys.stderr, flush=True)
+
+            if magnified and started >= active_until:
+                _set_cursor_size(base_size)
+                magnified = False
+
+            # Poll gently while idle and faster only while the pointer is moving.
+            interval = MOTION_POLL_SECONDS if started < motion_until else POLL_SECONDS
+            time.sleep(max(0.002, interval - (time.monotonic() - started)))
     finally:
         if magnified:
             _set_cursor_size(base_size)

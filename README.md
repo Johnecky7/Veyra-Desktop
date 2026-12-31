@@ -1,6 +1,6 @@
-# Veyra Desktop 0.12.11 — Cursor loading fix and shake-to-locate (Xorg maintenance update)
+# Veyra Desktop 0.12.12 — Cursor stability and desktop performance (Xorg maintenance update)
 
-Veyra Desktop 0.12.11 fixes cursor theme installation and adds **shake-to-locate**. The built-in **Veyra Obsidian** and **Veyra Pearl** themes use a clean, high-contrast visual style inspired by Fedora's Adwaita desktop cursors. The pointer set includes matching arrow, link hand, text, wait/progress, help, crosshair, move, resize and zoom states. The cursors are static: no pointer trail, cursor tail or fullscreen pointer overlay is added.
+Veyra Desktop 0.12.12 refines the Xorg desktop for smoother use with many open windows. It replaces the cursor-following launch animation with a dock-local icon pulse, reduces unnecessary workspace widget rebuilds, and improves the shake-to-locate detector and diagnostics. It retains the static Fedora/Adwaita-inspired cursors with no tail or pointer trail. The built-in **Veyra Obsidian** and **Veyra Pearl** themes use a clean, high-contrast visual style inspired by Fedora's Adwaita desktop cursors. The pointer set includes matching arrow, link hand, text, wait/progress, help, crosshair, move, resize and zoom states. The cursors are static: no pointer trail, cursor tail or fullscreen pointer overlay is added.
 
 The previous cursor updater depended on optional `rsvg-convert` and `xcursorgen` tools being present on each computer; when either was missing, it skipped building the cursor themes. This release ships validated Xcursor binaries at 24, 32, 48 and 64 px and installs them in `~/.icons`, a documented default Xcursor theme path for Ubuntu, so users do not need build tools just to activate the cursor theme.
 
@@ -8,9 +8,18 @@ When **Powiększ kursor po szybkim potrząśnięciu** is enabled in Preferences,
 
 ## Existing Xorg users — update through Veyra Update Center
 
-Open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.11. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and assets, and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
+Open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.12. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and assets, and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
 
 Do **not** run `install.sh` from this archive for this Xorg maintenance update. The included root installer belongs to the experimental 0.12.0 Wayland preview and registers a separate labwc session.
+
+## What's changed in 0.12.12
+
+- Removed the floating launch-feedback window that followed the pointer and moved every 40 ms. Launch feedback is now a brief visual pulse on the relevant dock icon; it never moves, covers or intercepts the real pointer.
+- Grouped workspace windows in one pass instead of scanning the complete window list for every workspace.
+- Reuse the workspace switcher GTK widgets when window membership and workspace names are unchanged; an ordinary workspace switch now updates only the active state instead of destroying and rebuilding all buttons and mini-icons.
+- Avoid redundant dock active-state GTK changes.
+- Made shake-to-locate more tolerant of normal hand movement, added vertical shake detection, and polls the pointer more frequently only while it is moving.
+- Record shake-helper startup, detection and XSettings failures in `~/.cache/veyra-shell/cursorfx.log`.
 
 ## What's changed in 0.12.11
 
