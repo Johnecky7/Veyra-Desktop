@@ -18,7 +18,7 @@ Do **not** run `install.sh` from this archive for this Xorg maintenance update. 
 - Grouped workspace windows in one pass instead of scanning the complete window list for every workspace.
 - Reuse the workspace switcher GTK widgets when window membership and workspace names are unchanged; an ordinary workspace switch now updates only the active state instead of destroying and rebuilding all buttons and mini-icons.
 - Avoid redundant dock active-state GTK changes.
-- Made shake-to-locate more tolerant of normal hand movement, added vertical shake detection, and polls the pointer more frequently only while it is moving.
+- Made shake-to-locate more tolerant of normal hand movement, added vertical shake detection, and reduced idle pointer polling to 12.5 Hz while sampling at 50 Hz during movement.
 - Record shake-helper startup, detection and XSettings failures in `~/.cache/veyra-shell/cursorfx.log`.
 
 ## What's changed in 0.12.11

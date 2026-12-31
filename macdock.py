@@ -2307,6 +2307,7 @@ class MacDockWindow(Gtk.Window):
         self.connect("scroll-event", self._scroll_event)
         self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.SCROLL_MASK)
         self._marker_refresh_source = None
+        self._marker_signature = None
         self.app.wnck_screen.connect("active-window-changed", self.schedule_active_marker_refresh)
         self.app.wnck_screen.connect("window-opened", self.schedule_active_marker_refresh)
         self.app.wnck_screen.connect("window-closed", self.schedule_active_marker_refresh)
@@ -2900,6 +2901,11 @@ class MacDockWindow(Gtk.Window):
                 )).casefold()
             except Exception:
                 active_info = str(active.get_name() or "").casefold()
+        signature = (tuple(window_haystacks), active_info)
+        if signature == self._marker_signature:
+            return False
+        self._marker_signature = signature
+
         for icon in self.icons:
             terms = [str(x).casefold() for x in icon.item.get("match", [])]
             is_open = any(any(term in haystack for term in terms) for haystack in window_haystacks) if terms else False

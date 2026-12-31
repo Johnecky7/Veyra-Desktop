@@ -224,6 +224,7 @@ def main():
     require(main_src, 'def group_windows_by_workspace(', 'single-pass workspace window grouping')
     require(main_src, 'if signature == self._render_signature', 'skip rebuilding unchanged workspace widgets')
     require(main_src, 'def pulse_launch(self):', 'dock-local launch feedback')
+    require(main_src, 'signature == self._marker_signature', 'skip repeated dock window matching')
     for fragment, label in [
         ('VERSION = APP_VERSION', 'dynamic release version'),
         ('def _sync_wallpaper_cycle(self)', 'Live Scene timer'),
@@ -696,6 +697,8 @@ def main():
     assert cursorfx.detect_shake(modest_shake, 24), 'Ordinary human shake should trigger with a moderate movement'
     assert cursorfx.detect_shake(vertical_shake, 24), 'Vertical shake should also trigger magnification'
     assert not cursorfx.detect_shake(steady_samples, 24), 'Normal one-way pointer movement must not trigger magnification'
+    assert cursorfx.POLL_SECONDS >= 0.08, 'Idle pointer polling must stay lightweight'
+    assert cursorfx.MOTION_POLL_SECONDS <= 0.02, 'Moving pointer is sampled quickly enough to catch a shake'
     require(cursorfx.__doc__ or '', 'no overlay', 'real cursor magnification instead of pointer overlay')
 
     for name in ('veyra-aurora-light.jpg', 'veyra-aurora-dawn.jpg', 'veyra-aurora-night.jpg'):
