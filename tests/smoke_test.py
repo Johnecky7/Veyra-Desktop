@@ -89,6 +89,7 @@ def main():
     require((ROOT / 'updatectl.py').read_text(encoding='utf-8'), '"cursorfx.py"', 'cursor shake helper included in Update Center managed files')
     require((ROOT / 'macdock.py').read_text(encoding='utf-8'), 'cursor_shake_to_locate', 'shake-to-locate preference')
 
+
     # Exercise the session environment and registration in a temporary sandbox.
     # CI runs as an unprivileged user; the fake sudo redirects writes into a temp root.
     wayland_env = dict(os.environ, DISPLAY=':99', XDG_SESSION_TYPE='wayland')
@@ -186,18 +187,69 @@ def main():
     assert 'import Wnck' not in wayland_src and 'xprop' not in wayland_src, 'Wayland shell must not depend on X11/libwnck'
 
     main_src = (ROOT / 'macdock.py').read_text(encoding='utf-8')
-    launch_src = main_src.split('class LaunchPointerAnimation(Gtk.Window):', 1)[1].split('\n\nclass MacDockApp:', 1)[0]
-    for fragment, label in [
-        ('self.set_name("veyra-launch-feedback")', 'unique launch-animation window style'),
-        ('background-color: transparent', 'transparent launch-animation surface'),
-        ('ICON_SIZE = 18', 'launch icon smaller than a 24 px cursor'),
-        ('WINDOW_SIZE = 22', 'compact launch-animation window'),
-        ('self._small_pixbuf(pixbuf)', 'downscaled application icon with alpha'),
-        ('window.set_pass_through(True)', 'click-through launch-animation window'),
-    ]:
-        require(launch_src, fragment, label)
-    assert 'Gtk.EventBox(' not in launch_src, 'Launch feedback must not create an opaque container background'
-    assert 'self.image.set_pixel_size(36)' not in launch_src, 'Launch glyph must stay smaller than the cursor'
+    # Exercise the GTK-independent single-pass workspace grouping function.
+    workspace_tree = ast.parse(main_src, filename='macdock.py')
+    workspace_node = next(
+        node for node in workspace_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == 'group_windows_by_workspace'
+    )
+    workspace_ns = {}
+    exec(compile(ast.Module(body=[workspace_node], type_ignores=[]), 'macdock.py', 'exec'), workspace_ns)
+
+    class _FakeWorkspace:
+        def __init__(self, number): self.number = number
+        def get_number(self): return self.number
+
+    class _FakeWindow:
+        def __init__(self, number, kind=1, skipped=False):
+            self.workspace = _FakeWorkspace(number) if number is not None else None
+            self.kind = kind
+            self.skipped = skipped
+        def is_skip_tasklist(self): return self.skipped
+        def get_window_type(self): return self.kind
+        def get_workspace(self): return self.workspace
+
+    fake_windows = [
+        _FakeWindow(0), _FakeWindow(1), _FakeWindow(0, skipped=True),
+        _FakeWindow(1, kind=9), _FakeWindow(None), _FakeWindow(2),
+    ]
+    grouped = workspace_ns['group_windows_by_workspace'](fake_windows, 2, (1, 2))
+    assert grouped == [[fake_windows[0]], [fake_windows[1]]], 'Workspace grouping must include only eligible windows in a single pass'
+
+    geometry_node = next(
+        node for node in workspace_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == 'is_borderless_fullscreen_geometry'
+    )
+    geometry_ns = {}
+    exec(compile(ast.Module(body=[geometry_node], type_ignores=[]), 'macdock.py', 'exec'), geometry_ns)
+
+    class _FakeMonitor:
+        def __init__(self, x, y, width, height):
+            self.x, self.y, self.width, self.height = x, y, width, height
+
+    monitors = [_FakeMonitor(0, 0, 1920, 1080), _FakeMonitor(1920, 0, 1920, 1080)]
+    covers_monitor = geometry_ns['is_borderless_fullscreen_geometry']
+    assert covers_monitor(1920, 0, 1920, 1080, monitors), 'Borderless fullscreen must be detected on a secondary monitor'
+    assert not covers_monitor(0, 0, 1910, 1040, monitors), 'A maximized window that leaves the work area visible must not be fullscreen'
+
+    launch_src = main_src.split('class LaunchPointerAnimation:', 1)[1].split('\n\nclass MacDockApp:', 1)[0]
+    require(launch_src, 'matched.pulse_launch()', 'launch feedback is drawn on the dock icon')
+    assert 'Gtk.Window' not in launch_src, 'Launch feedback must not create a floating window'
+    assert 'pointer.get_position' not in launch_src and 'set_pass_through' not in launch_src, 'Launch feedback must not follow or overlay the pointer'
+    assert 'class LaunchPointerAnimation(Gtk.Window):' not in main_src
+    require(main_src, 'def group_windows_by_workspace(', 'single-pass workspace window grouping')
+    require(main_src, 'if signature == self._render_signature', 'skip rebuilding unchanged workspace widgets')
+    require(main_src, 'def pulse_launch(self):', 'dock-local launch feedback')
+    require(main_src, 'signature == self._marker_signature', 'skip repeated dock window matching')
+    dock_icon_src = main_src.split('class DockIcon(Gtk.Button):', 1)[1].split('\n\nclass ControlCenter', 1)[0]
+    require(dock_icon_src, 'self.set_size_request(cell_size, cell_size)', 'dock icon button has a square allocation')
+    require(dock_icon_src, 'self.image.set_size_request(size, size)', 'dock icon artwork always renders in a square')
+    assert 'self.image.set_margin_bottom' not in dock_icon_src, 'hover must not stretch or shift the dock icon'
+    assert 'GLib.timeout_add(16, self._animate)' not in dock_icon_src, 'hover must not run a geometry-changing frame loop'
+    require(main_src, 'def is_borderless_fullscreen_geometry(', 'multi-monitor borderless fullscreen detection')
+    require(main_src, 'self._fullscreen_query_errors >= 6', 'fail-open fullscreen recovery')
+    require(main_src, 'window.connect("state-changed", self._schedule_fullscreen_check)', 'fullscreen state changes are observed')
+    require(main_src, 'GLib.timeout_add(350, self._apply_cursor_settings_async)', 'cursor settings are reapplied after fullscreen')
     for fragment, label in [
         ('VERSION = APP_VERSION', 'dynamic release version'),
         ('def _sync_wallpaper_cycle(self)', 'Live Scene timer'),
@@ -257,8 +309,10 @@ def main():
         require(main_src, fragment, label)
     assert 'nvidia-smi' not in main_src and 'gpu_busy_percent' not in main_src and 'self.gpu_box' not in main_src, 'GPU polling widget must stay removed from the dock'
     dock_icon_src = main_src.split('class DockIcon(Gtk.Button):', 1)[1].split('class ControlCenter(', 1)[0]
-    require(dock_icon_src, 'self.image.set_margin_bottom(5)', 'single-lift dock hover that stays raised')
-    assert 'math.sin(progress * math.pi * 3.0)' not in dock_icon_src, 'Dock hover must not repeat the old multi-bounce animation'
+    require(dock_icon_src, 'self.set_size_request(cell_size, cell_size)', 'square dock icon cell')
+    require(dock_icon_src, 'self.image.set_size_request(size, size)', 'square dock icon artwork')
+    assert 'self.image.set_margin_bottom' not in dock_icon_src, 'Hover must not change dock icon geometry'
+    assert 'GLib.timeout_add(16, self._animate)' not in dock_icon_src, 'Hover must not run a geometry-changing frame loop'
     assert 'self.music_artist_label' not in main_src, 'Classic compact dock must not add the oversized artist row'
     require(main_src, 'self.music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))', 'classic compact music controller size')
     require(main_src, 'def enable_fatal_crash_log()', 'native crash diagnostics')
@@ -332,7 +386,11 @@ def main():
     assert updater.version_key("0.9.2-rc1") < updater.version_key("0.9.2")
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
-    assert updater.APP_VERSION == '0.12.11'
+    assert updater.APP_VERSION == '0.12.12'
+    updater_source = (ROOT / 'updatectl.py').read_text(encoding='utf-8')
+    require(updater_source, '"--update", nargs="?"', 'single-command update workflow')
+    require(updater_source, 'start_watchdog=True', 'single-command update has automatic rollback protection')
+    require(updater_source, '_restart_shell_after_rollback()', 'single-command update restarts the running desktop shell')
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -661,9 +719,17 @@ def main():
     cursorfx_spec.loader.exec_module(cursorfx)
     shake_samples = [(0.00, 0, 0), (0.05, 55, 0), (0.10, 112, 1),
                      (0.15, 54, 0), (0.20, -8, 0), (0.25, 50, 1)]
-    steady_samples = [(i * 0.04, i * 10, 0) for i in range(8)]
+    modest_shake = [(0.00, 0, 0), (0.06, 42, 0), (0.12, 78, 0),
+                    (0.18, 38, 0), (0.24, 2, 0), (0.30, 42, 0)]
+    vertical_shake = [(0.00, 0, 0), (0.06, 0, 45), (0.12, 1, 84),
+                      (0.18, 0, 42), (0.24, 0, 1), (0.30, 0, 46)]
+    steady_samples = [(i * 0.04, i * 18, 0) for i in range(8)]
     assert cursorfx.detect_shake(shake_samples, 24), 'Quick back-and-forth pointer movement should trigger magnification'
+    assert cursorfx.detect_shake(modest_shake, 24), 'Ordinary human shake should trigger with a moderate movement'
+    assert cursorfx.detect_shake(vertical_shake, 24), 'Vertical shake should also trigger magnification'
     assert not cursorfx.detect_shake(steady_samples, 24), 'Normal one-way pointer movement must not trigger magnification'
+    assert cursorfx.POLL_SECONDS >= 0.08, 'Idle pointer polling must stay lightweight'
+    assert cursorfx.MOTION_POLL_SECONDS <= 0.02, 'Moving pointer is sampled quickly enough to catch a shake'
     require(cursorfx.__doc__ or '', 'no overlay', 'real cursor magnification instead of pointer overlay')
 
     for name in ('veyra-aurora-light.jpg', 'veyra-aurora-dawn.jpg', 'veyra-aurora-night.jpg'):
@@ -684,7 +750,7 @@ def main():
         require(workflow, fragment, f'CI {fragment}')
     release_workflow = (ROOT / '.github/workflows/publish-release.yml').read_text(encoding='utf-8')
     require(release_workflow, "prerelease: ${{ github.ref_name == 'v0.12.0' }}", 'only the one-time Wayland migration is a preview; future patch releases stay stable for in-app updates')
-    assert (ROOT / 'VERSION').read_text().strip() == '0.12.11'
+    assert (ROOT / 'VERSION').read_text().strip() == '0.12.12'
 
     # 0.12.9 lowers the dock content row slightly while keeping the window edge anchored.
     # Width and height remain unchanged; all dock controls move together.
@@ -706,9 +772,15 @@ def main():
     require(shell_source, 'self._task_poll_source', 'top-bar poll timer tracked for cleanup')
     close_sources = shell_source.split('def close_control_socket(self):', 1)[1].split('def show_launcher(self):', 1)[0]
     require(close_sources, '"_task_poll_source"', 'top-bar periodic poll is removed on shell shutdown')
-    launch_animation = shell_source.split('class LaunchPointerAnimation(Gtk.Window):', 1)[1].split('\n\nclass MacDockApp:', 1)[0]
-    require(launch_animation, 'hop_progress', 'single subtle launch hop')
-    assert 'math.pi * 3.0' not in launch_animation, 'launch animation must not bounce repeatedly'
+    launch_animation = shell_source.split('class LaunchPointerAnimation:', 1)[1].split('\n\nclass MacDockApp:', 1)[0]
+    require(launch_animation, 'matched.pulse_launch()', 'launch feedback stays on the dock icon')
+    assert 'Gtk.Window' not in launch_animation and 'pointer.get_position' not in launch_animation
+    workspace_switcher = shell_source.split('class WorkspaceSwitcher(Gtk.Box):', 1)[1].split('\n\nclass DockIcon', 1)[0]
+    require(workspace_switcher, 'group_windows_by_workspace(all_windows, len(spaces)', 'workspace windows grouped in one pass')
+    require(workspace_switcher, 'if signature == self._render_signature', 'workspace tree reused while window membership is unchanged')
+    require(shell_source, 'cursorfx.log', 'shake-to-locate helper has a diagnostic log')
+    require(shell_source, 'self._fullscreen_watch_source = GLib.timeout_add(', 'fullscreen monitor runs continuously')
+    require(shell_source, 'else 180,', 'normal fullscreen detection has a short polling interval')
     require(shell_source, 'tempfile.mkstemp(', 'unique atomic shell settings writes')
     assert 'weather_inline_v0124_migrated' in shell_source
     assert 'music_artist_label' not in shell_source

@@ -835,6 +835,10 @@ def main() -> int:
     parser.add_argument("--check", metavar="OWNER/REPO")
     parser.add_argument("--download", metavar="OWNER/REPO")
     parser.add_argument("--install", type=Path, metavar="ZIP", help="zainstaluj sprawdzone archiwum Veyra")
+    parser.add_argument(
+        "--update", nargs="?", const="Johnecky7/Veyra-Desktop", metavar="OWNER/REPO",
+        help="sprawdź, pobierz, zweryfikuj, zainstaluj najnowsze wydanie, zabezpiecz kopią i uruchom Veyra ponownie",
+    )
     parser.add_argument("--watch-pending", action="store_true", help="uruchom niezależny zegar potwierdzenia aktualizacji")
     parser.add_argument("--confirm-update", action="store_true", help="zachowaj nową wersję Veyra")
     parser.add_argument("--rollback-pending", action="store_true", help="przywróć kopię sprzed aktualizacji")
@@ -844,6 +848,32 @@ def main() -> int:
     try:
         if args.watch_pending:
             return watch_pending_update()
+        if args.update:
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                raise RuntimeError("Nie uruchamiaj aktualizatora jako root. Zaloguj się na zwykłe konto użytkownika.")
+            release = check_latest(args.update)
+            if not release.get("update_available"):
+                print(json.dumps({
+                    "updated": False,
+                    "current_version": APP_VERSION,
+                    "latest_version": release.get("latest_version") or APP_VERSION,
+                    "message": "Veyra Desktop jest już aktualny.",
+                }, ensure_ascii=False))
+                return 0
+            archive = download_release(release, args.output)
+            result = install_release(
+                archive,
+                expected_version=str(release["latest_version"]),
+                start_watchdog=True,
+                confirmation_seconds=30,
+            )
+            print(json.dumps({
+                "updated": True,
+                **result,
+                "message": "Aktualizacja zainstalowana; ponownie uruchamiam Veyra. Potwierdź start nowej wersji w oknie Veyra.",
+            }, ensure_ascii=False))
+            _restart_shell_after_rollback()
+            return 0
         if args.confirm_update:
             if not confirm_pending_update():
                 raise RuntimeError("Nie ma aktywnej aktualizacji do potwierdzenia.")
