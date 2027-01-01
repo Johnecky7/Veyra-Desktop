@@ -309,8 +309,10 @@ def main():
         require(main_src, fragment, label)
     assert 'nvidia-smi' not in main_src and 'gpu_busy_percent' not in main_src and 'self.gpu_box' not in main_src, 'GPU polling widget must stay removed from the dock'
     dock_icon_src = main_src.split('class DockIcon(Gtk.Button):', 1)[1].split('class ControlCenter(', 1)[0]
-    require(dock_icon_src, 'self.image.set_margin_bottom(5)', 'single-lift dock hover that stays raised')
-    assert 'math.sin(progress * math.pi * 3.0)' not in dock_icon_src, 'Dock hover must not repeat the old multi-bounce animation'
+    require(dock_icon_src, 'self.set_size_request(cell_size, cell_size)', 'square dock icon cell')
+    require(dock_icon_src, 'self.image.set_size_request(size, size)', 'square dock icon artwork')
+    assert 'self.image.set_margin_bottom' not in dock_icon_src, 'Hover must not change dock icon geometry'
+    assert 'GLib.timeout_add(16, self._animate)' not in dock_icon_src, 'Hover must not run a geometry-changing frame loop'
     assert 'self.music_artist_label' not in main_src, 'Classic compact dock must not add the oversized artist row'
     require(main_src, 'self.music_button.set_size_request(max(220, round(252 * factor)), max(32, round(36 * factor)))', 'classic compact music controller size')
     require(main_src, 'def enable_fatal_crash_log()', 'native crash diagnostics')
