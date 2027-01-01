@@ -216,6 +216,22 @@ def main():
     grouped = workspace_ns['group_windows_by_workspace'](fake_windows, 2, (1, 2))
     assert grouped == [[fake_windows[0]], [fake_windows[1]]], 'Workspace grouping must include only eligible windows in a single pass'
 
+    geometry_node = next(
+        node for node in workspace_tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == 'is_borderless_fullscreen_geometry'
+    )
+    geometry_ns = {}
+    exec(compile(ast.Module(body=[geometry_node], type_ignores=[]), 'macdock.py', 'exec'), geometry_ns)
+
+    class _FakeMonitor:
+        def __init__(self, x, y, width, height):
+            self.x, self.y, self.width, self.height = x, y, width, height
+
+    monitors = [_FakeMonitor(0, 0, 1920, 1080), _FakeMonitor(1920, 0, 1920, 1080)]
+    covers_monitor = geometry_ns['is_borderless_fullscreen_geometry']
+    assert covers_monitor(1920, 0, 1920, 1080, monitors), 'Borderless fullscreen must be detected on a secondary monitor'
+    assert not covers_monitor(0, 0, 1910, 1040, monitors), 'A maximized window that leaves the work area visible must not be fullscreen'
+
     launch_src = main_src.split('class LaunchPointerAnimation:', 1)[1].split('\n\nclass MacDockApp:', 1)[0]
     require(launch_src, 'matched.pulse_launch()', 'launch feedback is drawn on the dock icon')
     assert 'Gtk.Window' not in launch_src, 'Launch feedback must not create a floating window'
@@ -225,6 +241,15 @@ def main():
     require(main_src, 'if signature == self._render_signature', 'skip rebuilding unchanged workspace widgets')
     require(main_src, 'def pulse_launch(self):', 'dock-local launch feedback')
     require(main_src, 'signature == self._marker_signature', 'skip repeated dock window matching')
+    dock_icon_src = main_src.split('class DockIcon(Gtk.Button):', 1)[1].split('\n\nclass ControlCenter', 1)[0]
+    require(dock_icon_src, 'self.set_size_request(cell_size, cell_size)', 'dock icon button has a square allocation')
+    require(dock_icon_src, 'self.image.set_size_request(size, size)', 'dock icon artwork always renders in a square')
+    assert 'self.image.set_margin_bottom' not in dock_icon_src, 'hover must not stretch or shift the dock icon'
+    assert 'GLib.timeout_add(16, self._animate)' not in dock_icon_src, 'hover must not run a geometry-changing frame loop'
+    require(main_src, 'def is_borderless_fullscreen_geometry(', 'multi-monitor borderless fullscreen detection')
+    require(main_src, 'self._fullscreen_query_errors >= 6', 'fail-open fullscreen recovery')
+    require(main_src, 'window.connect("state-changed", self._schedule_fullscreen_check)', 'fullscreen state changes are observed')
+    require(main_src, 'GLib.timeout_add(350, self._apply_cursor_settings_async)', 'cursor settings are reapplied after fullscreen')
     for fragment, label in [
         ('VERSION = APP_VERSION', 'dynamic release version'),
         ('def _sync_wallpaper_cycle(self)', 'Live Scene timer'),
@@ -360,6 +385,10 @@ def main():
     assert updater.version_key("0.9.2-alpha.10") > updater.version_key("0.9.2-alpha.2")
     assert updater.version_key("0.9.2+build.5") == updater.version_key("0.9.2")
     assert updater.APP_VERSION == '0.12.12'
+    updater_source = (ROOT / 'updatectl.py').read_text(encoding='utf-8')
+    require(updater_source, '"--update", nargs="?"', 'single-command update workflow')
+    require(updater_source, 'start_watchdog=True', 'single-command update has automatic rollback protection')
+    require(updater_source, '_restart_shell_after_rollback()', 'single-command update restarts the running desktop shell')
     widgets_spec = importlib.util.spec_from_file_location('veyra_widgets_test', ROOT / 'veyra_widgets.py')
     widgets = importlib.util.module_from_spec(widgets_spec)
     assert widgets_spec.loader is not None
@@ -748,6 +777,8 @@ def main():
     require(workspace_switcher, 'group_windows_by_workspace(all_windows, len(spaces)', 'workspace windows grouped in one pass')
     require(workspace_switcher, 'if signature == self._render_signature', 'workspace tree reused while window membership is unchanged')
     require(shell_source, 'cursorfx.log', 'shake-to-locate helper has a diagnostic log')
+    require(shell_source, 'self._fullscreen_watch_source = GLib.timeout_add(', 'fullscreen monitor runs continuously')
+    require(shell_source, 'else 180,', 'normal fullscreen detection has a short polling interval')
     require(shell_source, 'tempfile.mkstemp(', 'unique atomic shell settings writes')
     assert 'weather_inline_v0124_migrated' in shell_source
     assert 'music_artist_label' not in shell_source

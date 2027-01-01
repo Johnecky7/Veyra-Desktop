@@ -6,6 +6,9 @@
 - Improved shake-to-locate detection thresholds while retaining direction-change and movement-extent checks; vertical shakes are supported. Pointer polling is adaptive: 12.5 Hz while idle and 50 Hz during movement.
 - Added a persistent diagnostic log for shake-to-locate at `~/.cache/veyra-shell/cursorfx.log`.
 - Expanded smoke tests for shake directions, moderate movement, workspace grouping and the absence of a pointer-following launch window.
+- Made the dock icon cell and artwork square, preserve source-image aspect ratios, and remove hover margins/geometry animation.
+- Hardened fullscreen handling with event-driven state checks, borderless fullscreen detection on secondary monitors, recovery after repeated Wnck failures, animation cancellation and cursor-theme reapplication after fullscreen exits.
+- Added one-command updating: download, verify, back up, install, restart, and automatically roll back unless the new session is confirmed.
 
 ## 0.12.11 — Cursor loading fix and shake-to-locate
 

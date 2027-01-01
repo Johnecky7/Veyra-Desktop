@@ -842,6 +842,38 @@ def version_key_safe(value):
     except Exception:
         return None
 
+def is_borderless_fullscreen_geometry(x, y, width, height, monitor_geometries, tolerance=8, minimum_coverage=0.97):
+    """Test a window against every monitor; also used by headless regression tests."""
+    try:
+        x, y, width, height = (int(value) for value in (x, y, width, height))
+    except (TypeError, ValueError):
+        return False
+    if width <= 0 or height <= 0:
+        return False
+    for monitor in monitor_geometries or ():
+        try:
+            mx, my, mw, mh = (
+                int(monitor.x), int(monitor.y), int(monitor.width), int(monitor.height)
+            )
+        except (AttributeError, TypeError, ValueError):
+            try:
+                mx, my, mw, mh = (int(value) for value in monitor)
+            except (TypeError, ValueError):
+                continue
+        if mw <= 0 or mh <= 0:
+            continue
+        left = max(x, mx)
+        top = max(y, my)
+        right = min(x + width, mx + mw)
+        bottom = min(y + height, my + mh)
+        covered = max(0, right - left) * max(0, bottom - top)
+        coverage = covered / max(1, mw * mh)
+        dimensions_match = width >= mw - tolerance and height >= mh - tolerance
+        if coverage >= minimum_coverage and dimensions_match:
+            return True
+    return False
+
+
 def group_windows_by_workspace(windows, workspace_count, allowed_types):
     """Group eligible Wnck windows in one pass instead of rescanning per workspace."""
     count = max(0, int(workspace_count))
@@ -1269,7 +1301,8 @@ class DockIcon(Gtk.Button):
         self.set_relief(Gtk.ReliefStyle.NONE)
         self.get_style_context().add_class("dock-item")
         self.set_tooltip_text(item.get("name", "Aplikacja"))
-        self.set_size_request(max(28, round(33 * app.dock_scale_factor())), max(26, round(30 * app.dock_scale_factor())))
+        cell_size = max(30, round(34 * app.dock_scale_factor()))
+        self.set_size_request(cell_size, cell_size)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.image = Gtk.Image()
         self.source_pixbuf = icon_pixbuf(str(item.get("icon", "application-x-executable")), 96)
@@ -1279,9 +1312,10 @@ class DockIcon(Gtk.Button):
         else:
             self.image.set_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
             self.image.set_pixel_size(self.base_size)
+        self.image.set_size_request(self.base_size, self.base_size)
+        self.image.set_halign(Gtk.Align.CENTER)
         self.image.set_valign(Gtk.Align.CENTER)
-        self.image.set_margin_bottom(0)
-        box.set_margin_bottom(3)
+        box.set_margin_bottom(2)
         box.pack_start(self.image, True, True, 0)
         self.indicator = Gtk.Label(label="•")
         self.indicator.get_style_context().add_class("dock-indicator")
@@ -1297,56 +1331,43 @@ class DockIcon(Gtk.Button):
         setup_reorder_drag(self, "dock:" + self.app.launcher_key(item), self.app.handle_drag_drop)
 
     def _set_icon_size(self, size: int):
+        size = max(1, min(64, int(size)))
+        self.image.set_size_request(size, size)
         if self.source_pixbuf:
-            size = max(1, min(64, int(size)))
             scaled = self._scaled_icon_cache.get(size)
             if scaled is None:
-                # Resample once per icon/size, not on every animation frame.
-                scaled = self.source_pixbuf.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+                source_width = max(1, self.source_pixbuf.get_width())
+                source_height = max(1, self.source_pixbuf.get_height())
+                factor = min(size / source_width, size / source_height)
+                width = max(1, int(round(source_width * factor)))
+                height = max(1, int(round(source_height * factor)))
+                fitted = self.source_pixbuf.scale_simple(width, height, GdkPixbuf.InterpType.BILINEAR)
+                if width == size and height == size:
+                    scaled = fitted
+                else:
+                    canvas = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, size, size)
+                    canvas.fill(0x00000000)
+                    fitted.copy_area(
+                        0, 0, width, height, canvas,
+                        (size - width) // 2, (size - height) // 2,
+                    )
+                    scaled = canvas
                 self._scaled_icon_cache[size] = scaled
             self.image.set_from_pixbuf(scaled)
         else:
             self.image.set_pixel_size(size)
 
     def _enter(self, *_args):
+        # Keep the icon's allocation perfectly square on hover. Only its
+        # background changes; no per-frame margin/size changes are performed.
         self.hover = True
         self.get_style_context().add_class("dock-item-hover")
-        if self._animation_source:
-            remove_glib_source(self._animation_source)
-            self._animation_source = None
-        self._set_icon_size(self.base_size)
-        if not self.app.settings.get("reduced_motion"):
-            self.anim_started = time.monotonic()
-            self._animation_source = GLib.timeout_add(16, self._animate)
-        else:
-            self.image.set_margin_bottom(4)
         return False
 
     def _leave(self, *_args):
         self.hover = False
         self.get_style_context().remove_class("dock-item-hover")
-        if self._animation_source:
-            remove_glib_source(self._animation_source)
-            self._animation_source = None
-        self.anim_started = 0.0
-        self.image.set_margin_bottom(0)
-        self._set_icon_size(self.base_size)
         return False
-
-    def _animate(self):
-        """Lift the icon once and hold it slightly higher until pointer leave."""
-        if not self.hover or self.app.settings.get("reduced_motion"):
-            self.image.set_margin_bottom(0 if not self.hover else 4)
-            self._animation_source = None
-            return False
-        progress = min(1.0, (time.monotonic() - self.anim_started) / 0.22)
-        eased = 1.0 - pow(1.0 - progress, 3.0)
-        self.image.set_margin_bottom(int(round(5.0 * eased)))
-        if progress >= 1.0:
-            self.image.set_margin_bottom(5)
-            self._animation_source = None
-            return False
-        return True
 
     def pulse_minimize(self):
         """Use a brief highlight instead of a bouncing or jumping icon."""
@@ -4054,7 +4075,17 @@ class MacDockApp:
         self._fullscreen_suppressed = False
         self._fullscreen_candidate = None
         self._fullscreen_candidate_since = 0.0
-        self._fullscreen_watch_source = GLib.timeout_add(1100 if self.settings.get("low_memory_mode", False) else 850, self._watch_fullscreen_window)
+        self._fullscreen_query_errors = 0
+        self._fullscreen_event_source = None
+        self.wnck_screen.connect("active-window-changed", self._schedule_fullscreen_check)
+        self.wnck_screen.connect("window-opened", self._track_fullscreen_window)
+        self.wnck_screen.connect("window-closed", self._schedule_fullscreen_check)
+        for fullscreen_window in self.wnck_screen.get_windows() or []:
+            self._track_fullscreen_window(self.wnck_screen, fullscreen_window)
+        self._fullscreen_watch_source = GLib.timeout_add(
+            350 if self.settings.get("low_memory_mode", False) else 180,
+            self._watch_fullscreen_window,
+        )
         # Poll the bottom edge so the auto-hidden dock can be revealed reliably
         # even when the off-screen 2px dock sensor misses an EnterNotify event.
         edge_interval = 700 if self.settings.get("low_memory_mode", False) else 420
@@ -4178,26 +4209,49 @@ class MacDockApp:
         # respect the top-bar work-area strut must not trigger panel suppression.
         try:
             x, y, width, height = [int(value) for value in window.get_geometry()]
-            monitor = self.monitor
-            if monitor is None:
-                return False
-            left = max(x, int(monitor.x))
-            top = max(y, int(monitor.y))
-            right = min(x + width, int(monitor.x + monitor.width))
-            bottom = min(y + height, int(monitor.y + monitor.height))
-            covered = max(0, right - left) * max(0, bottom - top)
-            monitor_area = max(1, int(monitor.width * monitor.height))
-            coverage = covered / monitor_area
-            dimensions_match = width >= monitor.width - 8 and height >= monitor.height - 8
-            return coverage >= 0.97 and dimensions_match
+            display = Gdk.Display.get_default()
+            geometries = []
+            if display is not None:
+                for index in range(display.get_n_monitors()):
+                    monitor = display.get_monitor(index)
+                    if monitor is not None:
+                        geometries.append(monitor.get_geometry())
+            if not geometries and self.monitor is not None:
+                geometries = [self.monitor]
+
+            # Borderless fullscreen can target a secondary display. Evaluate
+            # each monitor independently instead of assuming the primary one.
+            return is_borderless_fullscreen_geometry(x, y, width, height, geometries)
         except Exception:
             return False
 
+    def _schedule_fullscreen_check(self, *_args):
+        """React to focus/state changes without querying Wnck inside its signal."""
+        if getattr(self, "_fullscreen_event_source", None) is None:
+            self._fullscreen_event_source = GLib.idle_add(self._run_fullscreen_event_check)
+        return False
+
+    def _run_fullscreen_event_check(self):
+        self._fullscreen_event_source = None
+        self._watch_fullscreen_window()
+        return False
+
+    def _track_fullscreen_window(self, _screen, window):
+        try:
+            window.connect("state-changed", self._schedule_fullscreen_check)
+        except Exception:
+            pass
+        self._schedule_fullscreen_check()
+        return False
+
     def _watch_fullscreen_window(self):
-        """Poll Wnck outside callbacks and debounce transitions to avoid flicker."""
+        """Poll frequently, recover on Wnck errors and debounce actual transitions."""
+        if getattr(self, "_shutdown_started", False):
+            return False
         try:
             active = self.wnck_screen.get_active_window()
             fullscreen = self._window_is_fullscreen(active)
+            self._fullscreen_query_errors = 0
             now = time.monotonic()
             if fullscreen == self._fullscreen_suppressed:
                 self._fullscreen_candidate = None
@@ -4206,13 +4260,18 @@ class MacDockApp:
                 if self._fullscreen_candidate is not fullscreen:
                     self._fullscreen_candidate = fullscreen
                     self._fullscreen_candidate_since = now
-                elif now - self._fullscreen_candidate_since >= 0.32:
+                elif now - self._fullscreen_candidate_since >= 0.20:
                     self._set_fullscreen_suppressed(fullscreen)
                     self._fullscreen_candidate = None
                     self._fullscreen_candidate_since = 0.0
-        except Exception:
-            # Keep the desktop shell alive if a transient Wnck query fails.
-            pass
+        except Exception as exc:
+            self._fullscreen_query_errors = getattr(self, "_fullscreen_query_errors", 0) + 1
+            if self._fullscreen_suppressed and self._fullscreen_query_errors >= 6:
+                # Fail open after repeated Wnck errors; never leave Veyra hidden.
+                print(f"Veyra: przywracam panele po błędach Wnck: {exc}", file=sys.stderr)
+                self._set_fullscreen_suppressed(False)
+                self._fullscreen_candidate = None
+                self._fullscreen_candidate_since = 0.0
         return True
 
     def _watch_dock_edge(self):
@@ -4254,6 +4313,9 @@ class MacDockApp:
                 except Exception:
                     pass
                 self.dock.hide_timer = None
+            if getattr(self.dock, "_animation_source", None):
+                remove_glib_source(self.dock._animation_source)
+                self.dock._animation_source = None
             self.dock.animating = False
             self.dock.is_shown = False
             popover = getattr(self.dock, "_control_popover", None)
@@ -4274,8 +4336,9 @@ class MacDockApp:
             return
 
         # Fullscreen ended: restore the shell's regular stacking and panel geometry.
+        self.refresh_monitor()
         self.topbar.set_keep_above(True)
-        self.topbar.show()
+        self.topbar.show_all()
         self.topbar._apply_weather_mode()
         self.topbar.refresh()
         GLib.timeout_add(180, self.topbar._apply_strut)
@@ -4291,6 +4354,9 @@ class MacDockApp:
         else:
             self.dock.show_dock()
         GLib.timeout_add(500, self.dock._tick_music_once)
+        # Some X11 clients reset the Xcursor/XSettings theme on fullscreen
+        # transitions. Re-apply the selected theme and restart shake-to-locate.
+        GLib.timeout_add(350, self._apply_cursor_settings_async)
 
     def refresh_ui(self):
         # Do not enumerate Wnck windows or repaint dock indicators over a game.
@@ -4735,12 +4801,12 @@ class MacDockApp:
             remove_glib_source(switcher._refresh_source)
             switcher._refresh_source = None
         for icon in getattr(getattr(self, "dock", None), "icons", []):
-            for source_attr in ("_animation_source", "_minimize_pulse_source"):
+            for source_attr in ("_animation_source", "_minimize_pulse_source", "_launch_pulse_source"):
                 source_id = getattr(icon, source_attr, None)
                 if source_id:
                     remove_glib_source(source_id)
                     setattr(icon, source_attr, None)
-        for source_attr in ("_fullscreen_watch_source", "edge_watch_source", "ui_refresh_source", "weather_source", "wallpaper_source", "rainbow_source", "_workspace_change_source", "startup_hide_source"):
+        for source_attr in ("_fullscreen_watch_source", "_fullscreen_event_source", "edge_watch_source", "ui_refresh_source", "weather_source", "wallpaper_source", "rainbow_source", "_workspace_change_source", "startup_hide_source"):
             source_id = getattr(self, source_attr, None)
             if source_id:
                 remove_glib_source(source_id)

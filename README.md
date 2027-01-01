@@ -6,9 +6,15 @@ The previous cursor updater depended on optional `rsvg-convert` and `xcursorgen`
 
 When **Powiększ kursor po szybkim potrząśnięciu** is enabled in Preferences, a quick back-and-forth pointer movement briefly enlarges the real Xcursor and then restores the selected size. This works in the supported X11/XFCE maintenance session; it does not draw an overlay or leave a trail. The helper is disabled automatically when the system cursor theme is selected or Veyra exits.
 
-## Existing Xorg users — update through Veyra Update Center
+## Existing Xorg users — one-command update
 
-Open **Veyra Update Center** from the top bar and choose **Aktualizuj** for Veyra Desktop 0.12.12. The in-app updater validates the GitHub release ZIP, checks Python syntax, creates a per-user rollback backup, updates Veyra-owned files and assets, and restarts the current Xorg shell. It does not register a Wayland session or change XFCE settings.
+Run this one command in a terminal inside the current Veyra/X11 session:
+
+```bash
+python3 ~/.local/share/macdock-glass/updatectl.py --update Johnecky7/Veyra-Desktop
+```
+
+It checks the latest stable release, downloads and validates the ZIP, compiles the Python files, creates a rollback backup, installs the update, and restarts Veyra. A confirmation dialog appears after restart; confirm the new session within 30 seconds or the updater automatically restores the previous version. Do not run it with `sudo`. It does not register a Wayland session or change XFCE settings.
 
 Do **not** run `install.sh` from this archive for this Xorg maintenance update. The included root installer belongs to the experimental 0.12.0 Wayland preview and registers a separate labwc session.
 
@@ -20,6 +26,9 @@ Do **not** run `install.sh` from this archive for this Xorg maintenance update. 
 - Avoid redundant dock active-state GTK changes.
 - Made shake-to-locate more tolerant of normal hand movement, added vertical shake detection, and reduced idle pointer polling to 12.5 Hz while sampling at 50 Hz during movement.
 - Record shake-helper startup, detection and XSettings failures in `~/.cache/veyra-shell/cursorfx.log`.
+- Made every dock icon cell and image allocation square. Hover now changes only the icon background, not its margins or dimensions, removing the tall/stretching effect and the 60 FPS hover timer.
+- Hardened fullscreen handling with faster event-driven state checks, borderless fullscreen detection across monitors, recovery after repeated Wnck query failures, proper dock-animation cancellation and automatic cursor-theme reapplication after fullscreen exits.
+- Added a one-command updater with archive validation, backup, automatic rollback watchdog and post-restart confirmation.
 
 ## What's changed in 0.12.11
 
